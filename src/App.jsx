@@ -138,9 +138,12 @@ export default function App() {
   const selectInitiative = (id) => {
     setSelectedInitiative(id)
     setScreen('workspace')
-    setMobileNavOpen(false)
     setInitiativeSection('dashboard')
     clearFilters()
+    // Selecting a specific initiative expands its tree; keep the mobile nav
+    // open so the user can then drill into a kanban or PRD. Only the flat
+    // "All Initiatives" destination closes the nav.
+    if (id === 'all') setMobileNavOpen(false)
   }
 
   const openDashboard = () => {
