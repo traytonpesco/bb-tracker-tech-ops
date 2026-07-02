@@ -55,6 +55,7 @@ export function createBlankTask(initiativeId, projectId) {
     percentDone: 0,
     dependencies: '',
     linkedPRD: '',
+    notes: '',
     tags: []
   }
 }

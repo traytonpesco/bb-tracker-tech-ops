@@ -28,7 +28,7 @@ export default function App() {
   const { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, priorityId, togglePriority } = useInitiatives()
   const { projectsFor, addProject, renameProject, removeProject } = useProjects()
   const { columns, addColumn, renameColumn, removeColumn } = useColumns()
-  const { getDoc, updateDoc } = usePRDs()
+  const { getDocs: getPrdDocs, addDoc: addPrdDoc, updateDoc: updatePrdDoc, removeDoc: removePrdDoc } = usePRDs()
   const { filters: savedFilters, addFilter, removeFilter } = useSavedFilters()
 
   const [screen, setScreen] = useState('workspace') // 'workspace' | 'dashboard'
@@ -49,6 +49,9 @@ export default function App() {
     [isInitiative, projectsFor, selectedInitiative]
   )
   const sectionProject = projects.find((p) => p.id === initiativeSection) || null
+  const currentPrd = isInitiative
+    ? getPrdDocs(selectedInitiative).find((d) => d.id === initiativeSection) || null
+    : null
 
   // Tasks scoped to the current view (all, whole initiative, or a single kanban).
   const scopedTasks = useMemo(() => {
@@ -187,9 +190,19 @@ export default function App() {
     if (id) selectSection(initiativeId, id)
   }
 
+  const handleAddPrd = (initiativeId, title) => {
+    const id = addPrdDoc(initiativeId, title)
+    if (id) selectSection(initiativeId, id)
+  }
+
+  const handleDeletePrd = (docId) => {
+    removePrdDoc(selectedInitiative, docId)
+    setInitiativeSection('dashboard')
+  }
+
   const currentSectionLabel =
     initiativeSection === 'dashboard' ? 'Dashboard'
-      : initiativeSection === 'prd' ? 'PRD'
+      : currentPrd ? (currentPrd.title.trim() || 'PRD')
         : (projects.find((p) => p.id === initiativeSection)?.name ?? 'Dashboard')
 
   const handleDeleteKanban = (projectId) => {
@@ -215,10 +228,14 @@ export default function App() {
         />
       )
     }
-    if (initiativeSection === 'prd') {
+    if (currentPrd) {
       return (
         <div className="main-body">
-          <PrdView doc={getDoc(selectedInitiative)} onChange={(patch) => updateDoc(selectedInitiative, patch)} />
+          <PrdView
+            doc={currentPrd}
+            onChange={(patch) => updatePrdDoc(selectedInitiative, currentPrd.id, patch)}
+            onDelete={() => handleDeletePrd(currentPrd.id)}
+          />
         </div>
       )
     }
@@ -268,9 +285,11 @@ export default function App() {
         mobileOpen={mobileNavOpen}
         priorityId={priorityId}
         projectsFor={projectsFor}
+        prdsFor={getPrdDocs}
         onSelectInitiative={selectInitiative}
         onSelectSection={selectSection}
         onAddKanban={handleAddKanban}
+        onAddPrd={handleAddPrd}
         onOpenDashboard={openDashboard}
         onAddInitiative={handleAddInitiative}
         onCloseMobileNav={() => setMobileNavOpen(false)}

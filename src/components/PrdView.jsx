@@ -7,8 +7,8 @@ marked.setOptions({ gfm: true, breaks: true })
 // PRD editor for an initiative. Author in Markdown or raw HTML (toggle the
 // format), drop/upload a file, or flip to a rendered preview. The parent saves
 // every change.
-export default function PrdView({ doc, onChange }) {
-  const { markdown, html, format } = doc
+export default function PrdView({ doc, onChange, onDelete }) {
+  const { title, markdown, html, format } = doc
   const activeSource = format === 'html' ? html : markdown
   const hasContent = Boolean(activeSource && activeSource.trim())
 
@@ -50,6 +50,22 @@ export default function PrdView({ doc, onChange }) {
 
   return (
     <div className="prd-view">
+      <div className="prd-title-row">
+        <input
+          className="prd-title-input"
+          value={title}
+          placeholder="Untitled PRD"
+          onChange={(e) => onChange({ title: e.target.value })}
+        />
+        {onDelete && (
+          <button className="prd-delete" onClick={onDelete} title="Delete this PRD">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M3 4.5h10M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Delete
+          </button>
+        )}
+      </div>
       <div className="prd-toolbar">
         <div className="prd-toolbar-left">
           <div className="prd-modes">

@@ -1,10 +1,62 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { INITIATIVES, PRIORITIES, priorityMeta } from '../data/constants'
 import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
 import { useOptions } from '../data/optionsStore'
 import { taskProgress, taskTags } from '../utils/format'
 import { defaultProjectId, resolveProjectId } from '../data/projectsStore'
 import Avatar from './Avatar'
+
+marked.setOptions({ gfm: true, breaks: true })
+
+// Optional Markdown notes for a task, with a Write/Preview toggle. Empty by
+// default, so it stays out of the way until there is something to jot down.
+function MarkdownNotes({ value, onChange }) {
+  const [mode, setMode] = useState('write')
+  const rendered = useMemo(
+    () => DOMPurify.sanitize(marked.parse(value || '')),
+    [value]
+  )
+  const hasContent = Boolean(value && value.trim())
+
+  return (
+    <label className="field">
+      <span className="field-label">
+        Notes (Markdown)
+        <span className="notes-modes">
+          <button
+            type="button"
+            className={`notes-mode ${mode === 'write' ? 'active' : ''}`}
+            onClick={() => setMode('write')}
+          >
+            Write
+          </button>
+          <button
+            type="button"
+            className={`notes-mode ${mode === 'preview' ? 'active' : ''}`}
+            onClick={() => setMode('preview')}
+          >
+            Preview
+          </button>
+        </span>
+      </span>
+      {mode === 'write' ? (
+        <textarea
+          className="field-textarea notes-textarea"
+          value={value || ''}
+          placeholder="Optional. Add context, acceptance criteria, links. Markdown supported."
+          rows={5}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : hasContent ? (
+        <article className="notes-preview" dangerouslySetInnerHTML={{ __html: rendered }} />
+      ) : (
+        <div className="notes-empty">Nothing to preview yet.</div>
+      )}
+    </label>
+  )
+}
 
 // A select paired with a "+" button that reveals an inline input for adding a
 // brand new option. onAdd persists the option and returns its value/id, which
@@ -154,6 +206,8 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
               onChange={set('description')}
             />
           </label>
+
+          <MarkdownNotes value={task.notes} onChange={(v) => onChange({ notes: v })} />
 
           <div className="field-grid">
             <label className="field">

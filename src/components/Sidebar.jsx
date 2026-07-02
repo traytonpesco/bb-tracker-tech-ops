@@ -30,7 +30,7 @@ const SECTION_ICONS = {
 // expandable tree (Obsidian style) revealing its dashboard, PRD, and kanbans.
 export default function Sidebar({
   tasks, initiatives, selectedInitiative, activeScreen, initiativeSection, mobileOpen, priorityId,
-  projectsFor, onSelectInitiative, onSelectSection, onAddKanban, onOpenDashboard, onAddInitiative, onCloseMobileNav
+  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onOpenDashboard, onAddInitiative, onCloseMobileNav
 }) {
   const overall = avgProgress(tasks)
   const [adding, setAdding] = useState(false)
@@ -45,6 +45,11 @@ export default function Sidebar({
   const kanbanInputRef = useRef(null)
   const skipKanbanBlur = useRef(false)
 
+  const [addingPrdFor, setAddingPrdFor] = useState(null)
+  const [prdDraft, setPrdDraft] = useState('')
+  const prdInputRef = useRef(null)
+  const skipPrdBlur = useRef(false)
+
   useEffect(() => {
     if (adding && addInputRef.current) addInputRef.current.focus()
   }, [adding])
@@ -52,6 +57,10 @@ export default function Sidebar({
   useEffect(() => {
     if (addingKanbanFor && kanbanInputRef.current) kanbanInputRef.current.focus()
   }, [addingKanbanFor])
+
+  useEffect(() => {
+    if (addingPrdFor && prdInputRef.current) prdInputRef.current.focus()
+  }, [addingPrdFor])
 
   // Selecting a different initiative expands it and collapses the previous one.
   useEffect(() => {
@@ -91,14 +100,31 @@ export default function Sidebar({
     setAddingKanbanFor(null)
   }
 
+  const submitPrd = (initiativeId) => {
+    if (skipPrdBlur.current) {
+      skipPrdBlur.current = false
+      return
+    }
+    // Title is optional, so an empty draft still creates a PRD.
+    onAddPrd(initiativeId, prdDraft.trim())
+    setPrdDraft('')
+    setAddingPrdFor(null)
+  }
+  const cancelPrd = () => {
+    skipPrdBlur.current = true
+    setPrdDraft('')
+    setAddingPrdFor(null)
+  }
+
   const priorityInitiative = initiatives.find((i) => i.id === priorityId) || null
   const restInitiatives = initiatives.filter((i) => i.id !== priorityId)
 
   const renderSections = (initiative) => {
     const isSel = activeScreen === 'workspace' && selectedInitiative === initiative.id
+    const prdDocs = prdsFor(initiative.id)
     const sections = [
       { key: 'dashboard', label: 'Dashboard', icon: SECTION_ICONS.dashboard },
-      { key: 'prd', label: 'PRD', icon: SECTION_ICONS.prd },
+      ...prdDocs.map((d) => ({ key: d.id, label: d.title.trim() || 'Untitled PRD', icon: SECTION_ICONS.prd })),
       ...projectsFor(initiative.id).map((p) => ({ key: p.id, label: p.name, icon: SECTION_ICONS.kanban }))
     ]
     return (
@@ -113,6 +139,28 @@ export default function Sidebar({
             <span className="nav-label">{s.label}</span>
           </button>
         ))}
+        {addingPrdFor === initiative.id ? (
+          <input
+            ref={prdInputRef}
+            className="nav-add-input nav-child-input"
+            value={prdDraft}
+            placeholder="PRD title (optional)"
+            onChange={(e) => setPrdDraft(e.target.value)}
+            onBlur={() => submitPrd(initiative.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submitPrd(initiative.id)
+              if (e.key === 'Escape') cancelPrd()
+            }}
+          />
+        ) : (
+          <button
+            className="nav-child nav-child-add"
+            onClick={() => { setPrdDraft(''); setAddingPrdFor(initiative.id) }}
+          >
+            <span className="nav-add-plus" aria-hidden>+</span>
+            <span className="nav-label">New PRD</span>
+          </button>
+        )}
         {addingKanbanFor === initiative.id ? (
           <input
             ref={kanbanInputRef}

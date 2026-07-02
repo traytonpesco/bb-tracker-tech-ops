@@ -3,31 +3,61 @@ import { useSharedState } from './remote'
 
 const STORAGE_KEY = 'bbct.prds.v1'
 
-// Normalize a stored entry into { markdown, html, format }. Older versions
-// stored a bare markdown string, so migrate those transparently.
-function normalize(entry) {
-  if (typeof entry === 'string') return { markdown: entry, html: '', format: 'markdown' }
+const genId = () => `prd-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+
+// Normalize a single document into { id, title, markdown, html, format }.
+function normalizeDoc(d) {
   return {
-    markdown: entry?.markdown ?? '',
-    html: entry?.html ?? '',
-    format: entry?.format === 'html' ? 'html' : 'markdown'
+    id: d?.id || genId(),
+    title: typeof d?.title === 'string' ? d.title : '',
+    markdown: d?.markdown ?? '',
+    html: d?.html ?? '',
+    format: d?.format === 'html' ? 'html' : 'markdown'
   }
 }
 
-// PRD documents keyed by initiative id. Each holds markdown and HTML sources
-// plus the currently selected format. Saved on every edit and synced to the
-// shared database when configured.
+// An initiative's entry may be stored as (a) the new array of docs, (b) a legacy
+// single doc object, or (c) a legacy bare markdown string. Return a doc array.
+function listFor(entry) {
+  if (Array.isArray(entry)) return entry.map(normalizeDoc)
+  if (entry == null) return []
+  // Legacy single-doc shapes get a stable id so navigation stays consistent
+  // across renders until the doc is edited and persisted in the new array form.
+  if (typeof entry === 'string') return entry.trim() ? [normalizeDoc({ id: 'prd-legacy', markdown: entry })] : []
+  const hasContent = (entry.markdown && entry.markdown.trim()) || (entry.html && entry.html.trim())
+  return hasContent ? [normalizeDoc({ ...entry, id: entry.id || 'prd-legacy' })] : []
+}
+
+// PRD documents keyed by initiative id. Each initiative can hold multiple PRDs,
+// each with an optional title plus Markdown and HTML sources. Saved on every
+// edit and synced to the shared database when configured.
 export function usePRDs() {
   const [prds, setPrds] = useSharedState(STORAGE_KEY, {})
 
-  const getDoc = useCallback((initiativeId) => normalize(prds[initiativeId]), [prds])
+  const getDocs = useCallback((initiativeId) => listFor(prds[initiativeId]), [prds])
 
-  const updateDoc = useCallback((initiativeId, patch) => {
+  const addDoc = useCallback((initiativeId, title = '') => {
+    const doc = normalizeDoc({ id: genId(), title })
     setPrds((prev) => ({
       ...prev,
-      [initiativeId]: { ...normalize(prev[initiativeId]), ...patch }
+      [initiativeId]: [...listFor(prev[initiativeId]), doc]
+    }))
+    return doc.id
+  }, [setPrds])
+
+  const updateDoc = useCallback((initiativeId, docId, patch) => {
+    setPrds((prev) => ({
+      ...prev,
+      [initiativeId]: listFor(prev[initiativeId]).map((d) => (d.id === docId ? { ...d, ...patch } : d))
     }))
   }, [setPrds])
 
-  return { getDoc, updateDoc }
+  const removeDoc = useCallback((initiativeId, docId) => {
+    setPrds((prev) => ({
+      ...prev,
+      [initiativeId]: listFor(prev[initiativeId]).filter((d) => d.id !== docId)
+    }))
+  }, [setPrds])
+
+  return { getDocs, addDoc, updateDoc, removeDoc }
 }
