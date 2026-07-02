@@ -5,6 +5,7 @@ import { useSharedState } from './remote'
 const NAMES_KEY = 'bbct.initiativeNames.v1'
 const CUSTOM_KEY = 'bbct.customInitiatives.v1'
 const PRIORITY_KEY = 'bbct.priorityInitiative.v1'
+const REMOVED_KEY = 'bbct.removedInitiatives.v1'
 
 // Colors assigned to newly added initiatives, cycled in order.
 const NEW_COLORS = ['#0d9488', '#c026d3', '#ca8a04', '#dc2626', '#4f46e5', '#65a30d', '#0284c7', '#9333ea']
@@ -16,6 +17,7 @@ export function useInitiatives() {
   const [overrides, setOverrides] = useSharedState(NAMES_KEY, {})
   const [custom, setCustom] = useSharedState(CUSTOM_KEY, [])
   const [priorityId, setPriorityId] = useSharedState(PRIORITY_KEY, null)
+  const [removed, setRemoved] = useSharedState(REMOVED_KEY, [])
 
   // Only one initiative can be top priority; selecting the current one clears it.
   const togglePriority = useCallback((id) => {
@@ -23,8 +25,10 @@ export function useInitiatives() {
   }, [setPriorityId])
 
   const initiatives = useMemo(
-    () => [...INITIATIVES, ...custom].map((i) => ({ ...i, name: overrides[i.id]?.trim() || i.name })),
-    [overrides, custom]
+    () => [...INITIATIVES, ...custom]
+      .filter((i) => !removed.includes(i.id))
+      .map((i) => ({ ...i, name: overrides[i.id]?.trim() || i.name })),
+    [overrides, custom, removed]
   )
 
   const nameOf = useCallback(
@@ -63,8 +67,26 @@ export function useInitiatives() {
     return id
   }, [custom.length, setCustom])
 
+  // Removing a built-in initiative hides it via the removed set; custom ones
+  // are dropped from the custom list. Any leftover name override is cleared.
+  const removeInitiative = useCallback((id) => {
+    const isBuiltIn = INITIATIVES.some((i) => i.id === id)
+    if (isBuiltIn) {
+      setRemoved((prev) => (prev.includes(id) ? prev : [...prev, id]))
+    } else {
+      setCustom((prev) => prev.filter((i) => i.id !== id))
+    }
+    setOverrides((prev) => {
+      if (!prev[id]) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+    setPriorityId((prev) => (prev === id ? null : prev))
+  }, [setRemoved, setCustom, setOverrides, setPriorityId])
+
   // Guard against a stale priority id (e.g. a removed custom initiative).
   const validPriorityId = initiatives.some((i) => i.id === priorityId) ? priorityId : null
 
-  return { initiatives, nameOf, renameInitiative, addInitiative, priorityId: validPriorityId, togglePriority }
+  return { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, priorityId: validPriorityId, togglePriority }
 }

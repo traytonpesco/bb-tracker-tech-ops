@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import Avatar from './Avatar'
 
-// Tag filter bar: toggle available tags to narrow the workspace, and save the
-// current selection as a reusable named filter.
+// Filter bar: narrow the workspace by tag and by assignee, and save the current
+// tag selection as a reusable named filter.
 export default function FilterBar({
   availableTags,
   activeTags,
+  availablePeople = [],
+  activePeople = [],
   savedFilters,
   onToggleTag,
+  onTogglePerson,
   onClear,
   onApplySaved,
   onSaveFilter,
@@ -21,7 +25,9 @@ export default function FilterBar({
     if (saving && inputRef.current) inputRef.current.focus()
   }, [saving])
 
-  if (!availableTags.length && !savedFilters.length) return null
+  if (!availableTags.length && !availablePeople.length && !savedFilters.length) return null
+
+  const hasActive = activeTags.length > 0 || activePeople.length > 0
 
   const beginSave = () => {
     setDraft('')
@@ -69,6 +75,28 @@ export default function FilterBar({
         {availableTags.length === 0 && <span className="filter-empty">No tags in this view</span>}
       </div>
 
+      {availablePeople.length > 0 && (
+        <div className="filter-group">
+          <span className="filter-label">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <circle cx="8" cy="5" r="2.6" />
+              <path d="M3 13c0-2.5 2.2-4 5-4s5 1.5 5 4" strokeLinecap="round" />
+            </svg>
+            Assignee
+          </span>
+          {availablePeople.map((name) => (
+            <button
+              key={name}
+              className={`filter-chip filter-chip-person ${activePeople.includes(name) ? 'filter-chip-active' : ''}`}
+              onClick={() => onTogglePerson(name)}
+            >
+              <Avatar name={name} size={18} />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="filter-group filter-group-right">
         {savedFilters.map((f) => (
           <span key={f.id} className={`saved-filter ${isSavedActive(f) ? 'saved-filter-active' : ''}`}>
@@ -90,7 +118,7 @@ export default function FilterBar({
           </span>
         ))}
 
-        {activeTags.length > 0 && (
+        {hasActive && (
           <button className="filter-clear" onClick={onClear}>Clear</button>
         )}
 

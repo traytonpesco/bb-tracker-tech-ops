@@ -1,11 +1,13 @@
-import { STAGES, stageMeta, priorityMeta, initiativeName, initiativeColor } from '../data/constants'
+import { priorityMeta, initiativeName, initiativeColor } from '../data/constants'
 import { columnMeta } from '../data/columnsStore'
+import { useOptions } from '../data/optionsStore'
 import { taskProgress, isOverdue, formatDate } from '../utils/format'
 import Avatar from './Avatar'
 
 // Compact list, grouped by stage, for scanning everything quickly.
 export default function ListView({ tasks, onOpenTask, showInitiative, nameOf = initiativeName }) {
-  const groups = STAGES.map((stage) => ({
+  const { stages } = useOptions()
+  const groups = stages.map((stage) => ({
     stage,
     items: tasks.filter((t) => t.stage === stage.id)
   })).filter((g) => g.items.length > 0)

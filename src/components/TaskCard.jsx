@@ -1,4 +1,5 @@
-import { stageMeta, priorityMeta, initiativeColor } from '../data/constants'
+import { priorityMeta, initiativeColor } from '../data/constants'
+import { stageMeta } from '../data/optionsStore'
 import { taskProgress, isOverdue, formatDate, taskTags } from '../utils/format'
 import Avatar from './Avatar'
 

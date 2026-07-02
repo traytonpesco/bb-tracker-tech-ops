@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 // section breadcrumb, and a New Task action on kanbans. Section navigation
 // itself lives in the sidebar tree.
 export default function InitiativeHeader({
-  title, onRename, isPriority, onTogglePriority,
+  title, onRename, isPriority, onTogglePriority, onDelete,
   sectionLabel, showNewTask, onNewTask, taskCount
 }) {
   const [editing, setEditing] = useState(false)
@@ -68,6 +68,19 @@ export default function InitiativeHeader({
           </svg>
           {isPriority && <span className="priority-toggle-text">Top priority</span>}
         </button>
+
+        {onDelete && (
+          <button
+            className="initiative-delete"
+            onClick={onDelete}
+            title="Delete initiative"
+            aria-label="Delete initiative"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M3 4.5h10M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
 
         <span className="topbar-section" aria-hidden>/</span>
         <span className="topbar-section-label">{sectionLabel}</span>

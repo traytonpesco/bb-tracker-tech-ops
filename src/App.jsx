@@ -25,7 +25,7 @@ export default function App() {
   useEffect(() => { bootRemote() }, [])
 
   const { tasks, upsertTask, updateTask, deleteTask } = useTasks()
-  const { initiatives, nameOf, renameInitiative, addInitiative, priorityId, togglePriority } = useInitiatives()
+  const { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, priorityId, togglePriority } = useInitiatives()
   const { projectsFor, addProject, renameProject, removeProject } = useProjects()
   const { columns, addColumn, renameColumn, removeColumn } = useColumns()
   const { getDoc, updateDoc } = usePRDs()
@@ -39,6 +39,7 @@ export default function App() {
   const [isNewDraft, setIsNewDraft] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [activeTags, setActiveTags] = useState([])
+  const [activePeople, setActivePeople] = useState([])
 
   const isAll = selectedInitiative === 'all'
   const isInitiative = screen === 'workspace' && !isAll
@@ -60,13 +61,30 @@ export default function App() {
   const availableTags = useMemo(() => uniqueTags(scopedTasks), [scopedTasks])
   const allTags = useMemo(() => uniqueTags(tasks), [tasks])
 
+  // People with at least one task in the current view, for the assignee filter.
+  const availablePeople = useMemo(
+    () => [...new Set(scopedTasks.map((t) => t.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [scopedTasks]
+  )
+
   const visibleTasks = useMemo(() => {
-    if (!activeTags.length) return scopedTasks
-    return scopedTasks.filter((t) => taskTags(t).some((tag) => activeTags.includes(tag)))
-  }, [scopedTasks, activeTags])
+    return scopedTasks.filter((t) => {
+      const tagOk = !activeTags.length || taskTags(t).some((tag) => activeTags.includes(tag))
+      const personOk = !activePeople.length || activePeople.includes(t.owner)
+      return tagOk && personOk
+    })
+  }, [scopedTasks, activeTags, activePeople])
 
   const toggleTag = (tag) =>
     setActiveTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]))
+
+  const togglePerson = (name) =>
+    setActivePeople((prev) => (prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]))
+
+  const clearFilters = () => {
+    setActiveTags([])
+    setActivePeople([])
+  }
 
   const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null
 
@@ -118,7 +136,7 @@ export default function App() {
     setScreen('workspace')
     setMobileNavOpen(false)
     setInitiativeSection('dashboard')
-    setActiveTags([])
+    clearFilters()
   }
 
   const openDashboard = () => {
@@ -128,7 +146,7 @@ export default function App() {
 
   const changeSection = (key) => {
     setInitiativeSection(key)
-    setActiveTags([])
+    clearFilters()
   }
 
   // Navigate directly to a section of any initiative (used by the sidebar tree).
@@ -136,7 +154,7 @@ export default function App() {
     setSelectedInitiative(initiativeId)
     setScreen('workspace')
     setInitiativeSection(key)
-    setActiveTags([])
+    clearFilters()
     setMobileNavOpen(false)
   }
 
@@ -147,6 +165,21 @@ export default function App() {
       setScreen('workspace')
       setInitiativeSection('dashboard')
     }
+  }
+
+  const handleDeleteInitiative = (id) => {
+    const name = nameOf(id)
+    const count = tasks.filter((t) => t.initiative === id).length
+    const detail = count ? ` This also deletes its ${count} ${count === 1 ? 'task' : 'tasks'}.` : ''
+    if (!window.confirm(`Delete "${name}"?${detail} This cannot be undone.`)) return
+    tasks.filter((t) => t.initiative === id).forEach((t) => deleteTask(t.id))
+    removeInitiative(id)
+    setActiveTaskId(null)
+    setIsNewDraft(false)
+    setSelectedInitiative('all')
+    setScreen('dashboard')
+    setInitiativeSection('dashboard')
+    clearFilters()
   }
 
   const handleAddKanban = (initiativeId, name) => {
@@ -198,10 +231,13 @@ export default function App() {
         <FilterBar
           availableTags={availableTags}
           activeTags={activeTags}
+          availablePeople={availablePeople}
+          activePeople={activePeople}
           savedFilters={savedFilters}
           onToggleTag={toggleTag}
-          onClear={() => setActiveTags([])}
-          onApplySaved={(f) => setActiveTags(f.tags)}
+          onTogglePerson={togglePerson}
+          onClear={clearFilters}
+          onApplySaved={(f) => { setActiveTags(f.tags); setActivePeople([]) }}
           onSaveFilter={(name) => addFilter(name, activeTags)}
           onRemoveSaved={removeFilter}
         />
@@ -274,6 +310,7 @@ export default function App() {
               onRename={(name) => renameInitiative(selectedInitiative, name)}
               isPriority={selectedInitiative === priorityId}
               onTogglePriority={() => togglePriority(selectedInitiative)}
+              onDelete={() => handleDeleteInitiative(selectedInitiative)}
               sectionLabel={currentSectionLabel}
               showNewTask={Boolean(sectionProject)}
               onNewTask={newTask}
@@ -294,10 +331,13 @@ export default function App() {
             <FilterBar
               availableTags={availableTags}
               activeTags={activeTags}
+              availablePeople={availablePeople}
+              activePeople={activePeople}
               savedFilters={savedFilters}
               onToggleTag={toggleTag}
-              onClear={() => setActiveTags([])}
-              onApplySaved={(f) => setActiveTags(f.tags)}
+              onTogglePerson={togglePerson}
+              onClear={clearFilters}
+              onApplySaved={(f) => { setActiveTags(f.tags); setActivePeople([]) }}
               onSaveFilter={(name) => addFilter(name, activeTags)}
               onRemoveSaved={removeFilter}
             />

@@ -1,17 +1,85 @@
-import { useEffect, useState } from 'react'
-import {
-  INITIATIVES, STAGES, PRIORITIES, VIEWS, TEAMS, PEOPLE,
-  priorityMeta
-} from '../data/constants'
+import { useEffect, useRef, useState } from 'react'
+import { INITIATIVES, PRIORITIES, priorityMeta } from '../data/constants'
 import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
+import { useOptions } from '../data/optionsStore'
 import { taskProgress, taskTags } from '../utils/format'
 import { defaultProjectId, resolveProjectId } from '../data/projectsStore'
 import Avatar from './Avatar'
+
+// A select paired with a "+" button that reveals an inline input for adding a
+// brand new option. onAdd persists the option and returns its value/id, which
+// we then apply to the task via onAdded.
+function AddableSelect({ label, addLabel, onAdd, onAdded, children }) {
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState('')
+  const inputRef = useRef(null)
+  const skipBlur = useRef(false)
+
+  useEffect(() => {
+    if (adding && inputRef.current) inputRef.current.focus()
+  }, [adding])
+
+  const reset = () => {
+    setAdding(false)
+    setDraft('')
+  }
+  const commit = () => {
+    if (skipBlur.current) {
+      skipBlur.current = false
+      reset()
+      return
+    }
+    const value = draft.trim()
+    if (value) {
+      const created = onAdd(value)
+      if (created != null) onAdded(created)
+    }
+    reset()
+  }
+
+  return (
+    <label className="field">
+      <span className="field-label">
+        {label}
+        <button
+          type="button"
+          className="field-add"
+          onClick={() => setAdding(true)}
+          title={addLabel || `Add ${label.toLowerCase()}`}
+        >
+          +
+        </button>
+      </span>
+      {adding ? (
+        <input
+          ref={inputRef}
+          className="field-input"
+          value={draft}
+          placeholder={`New ${label.toLowerCase()}`}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            } else if (e.key === 'Escape') {
+              skipBlur.current = true
+              reset()
+            }
+          }}
+        />
+      ) : (
+        children
+      )}
+    </label>
+  )
+}
 
 // Slide-over panel showing every field of a task, fully editable.
 // Every change calls onChange immediately so the store persists right away.
 export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, columns = DEFAULT_COLUMNS, allTags = [], projectsFor, onChange, onClose, onDelete }) {
   const [tagDraft, setTagDraft] = useState('')
+  const { people, views, stages, teams, addPerson, addView, addStage, addTeam } = useOptions()
 
   useEffect(() => {
     const onKey = (e) => {
@@ -131,38 +199,34 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
               </label>
             )}
 
-            <label className="field">
-              <span className="field-label">Stage</span>
+            <AddableSelect label="Stage" onAdd={addStage} onAdded={(id) => onChange({ stage: id })}>
               <select className="field-select" value={task.stage} onChange={set('stage')}>
-                {STAGES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
-            </label>
+            </AddableSelect>
 
-            <label className="field">
-              <span className="field-label">View</span>
+            <AddableSelect label="View" onAdd={addView} onAdded={(id) => onChange({ view: id })}>
               <select className="field-select" value={task.view} onChange={set('view')}>
-                {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
               </select>
-            </label>
+            </AddableSelect>
 
-            <label className="field">
-              <span className="field-label">Team</span>
+            <AddableSelect label="Team" onAdd={addTeam} onAdded={(name) => onChange({ team: name })}>
               <select className="field-select" value={task.team} onChange={set('team')}>
-                {TEAMS.map((t) => <option key={t} value={t}>{t}</option>)}
+                {teams.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
-            </label>
+            </AddableSelect>
           </div>
 
-          <label className="field">
-            <span className="field-label">Assignee</span>
+          <AddableSelect label="Assignee" onAdd={addPerson} onAdded={(name) => onChange({ owner: name })}>
             <div className="owner-field">
               <Avatar name={task.owner} size={26} />
               <select className="field-select" value={task.owner} onChange={set('owner')}>
                 <option value="">Unassigned</option>
-                {PEOPLE.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                {people.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </div>
-          </label>
+          </AddableSelect>
 
           <label className="field">
             <span className="field-label">Tags</span>
