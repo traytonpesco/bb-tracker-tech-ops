@@ -1,14 +1,12 @@
 import { useCallback } from 'react'
-import { SEED_TASKS } from './seed'
 import { useSharedState } from './remote'
 
 const STORAGE_KEY = 'bbct.tasks.v2'
 
-// A stored task must match the current schema (title + known status ids).
-// Anything older or corrupt falls back to the seed data.
+// A stored task just needs a title and a status (any column id is valid, since
+// columns are user-defined). Corrupt data falls back to an empty board.
 function isValidTask(t) {
-  return t && typeof t.title === 'string' &&
-    ['not-started', 'in-progress', 'done'].includes(t.status)
+  return t && typeof t.title === 'string' && typeof t.status === 'string'
 }
 
 const validateTasks = (v) => Array.isArray(v) && v.every(isValidTask)
@@ -16,7 +14,7 @@ const validateTasks = (v) => Array.isArray(v) && v.every(isValidTask)
 // Central task store. Mutations persist locally and sync to the shared
 // database (when configured). Other users' edits arrive live.
 export function useTasks() {
-  const [tasks, setTasks] = useSharedState(STORAGE_KEY, SEED_TASKS, { validate: validateTasks })
+  const [tasks, setTasks] = useSharedState(STORAGE_KEY, [], { validate: validateTasks })
 
   const upsertTask = useCallback((task) => {
     setTasks((prev) => {
@@ -34,7 +32,7 @@ export function useTasks() {
     setTasks((prev) => prev.filter((t) => t.id !== id))
   }, [setTasks])
 
-  const resetTasks = useCallback(() => setTasks(SEED_TASKS), [setTasks])
+  const resetTasks = useCallback(() => setTasks([]), [setTasks])
 
   return { tasks, upsertTask, updateTask, deleteTask, resetTasks }
 }

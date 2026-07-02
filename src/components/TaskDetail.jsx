@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import {
-  INITIATIVES, STAGES, STATUSES, PRIORITIES, VIEWS, TEAMS, PEOPLE,
-  statusMeta, priorityMeta
+  INITIATIVES, STAGES, PRIORITIES, VIEWS, TEAMS, PEOPLE,
+  priorityMeta
 } from '../data/constants'
+import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
 import { taskProgress, taskTags } from '../utils/format'
 import { defaultProjectId, resolveProjectId } from '../data/projectsStore'
 import Avatar from './Avatar'
 
 // Slide-over panel showing every field of a task, fully editable.
 // Every change calls onChange immediately so the store persists right away.
-export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, allTags = [], projectsFor, onChange, onClose, onDelete }) {
+export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, columns = DEFAULT_COLUMNS, allTags = [], projectsFor, onChange, onClose, onDelete }) {
   const [tagDraft, setTagDraft] = useState('')
 
   useEffect(() => {
@@ -53,10 +54,10 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, all
             <span className="slideover-id">{isNew ? 'New task' : task.id}</span>
             <span
               className="status-pill"
-              style={{ color: statusMeta(task.status).color, background: `${statusMeta(task.status).color}1a` }}
+              style={{ color: columnMeta(task.status).color, background: `${columnMeta(task.status).color}1a` }}
             >
-              <span className="status-pill-dot" style={{ background: statusMeta(task.status).color }} />
-              {statusMeta(task.status).name}
+              <span className="status-pill-dot" style={{ background: columnMeta(task.status).color }} />
+              {columnMeta(task.status).name}
             </span>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
@@ -90,7 +91,7 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, all
             <label className="field">
               <span className="field-label">Status</span>
               <select className="field-select" value={task.status} onChange={set('status')}>
-                {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {columns.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
 

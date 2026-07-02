@@ -1,4 +1,5 @@
-import { STAGES, stageMeta, statusMeta, priorityMeta, initiativeName, initiativeColor } from '../data/constants'
+import { STAGES, stageMeta, priorityMeta, initiativeName, initiativeColor } from '../data/constants'
+import { columnMeta } from '../data/columnsStore'
 import { taskProgress, isOverdue, formatDate } from '../utils/format'
 import Avatar from './Avatar'
 
@@ -26,7 +27,7 @@ export default function ListView({ tasks, onOpenTask, showInitiative, nameOf = i
 
           <div className="list-rows">
             {items.map((task) => {
-              const status = statusMeta(task.status)
+              const status = columnMeta(task.status)
               const priority = priorityMeta(task.priority)
               const progress = taskProgress(task)
               const overdue = isOverdue(task)

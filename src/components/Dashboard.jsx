@@ -1,17 +1,18 @@
 import { useState } from 'react'
-import { INITIATIVES, STATUSES, PEOPLE, statusMeta, initiativeName } from '../data/constants'
-import { avgProgress, isOverdue, formatDate } from '../utils/format'
+import { INITIATIVES, PEOPLE, initiativeName } from '../data/constants'
+import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
+import { avgProgress, isDone, isOverdue, formatDate } from '../utils/format'
 import ProgressRing from './ProgressRing'
 import Avatar from './Avatar'
 
 // Workspace overview: overall progress, status donut, per-initiative bars,
 // per-person workload, and an overdue list.
-export default function Dashboard({ tasks, initiatives = INITIATIVES, nameOf = initiativeName, onOpenTask, onOpenInitiative }) {
+export default function Dashboard({ tasks, initiatives = INITIATIVES, columns = DEFAULT_COLUMNS, nameOf = initiativeName, onOpenTask, onOpenInitiative }) {
   const [expandedPerson, setExpandedPerson] = useState(null)
   const overall = avgProgress(tasks)
   const total = tasks.length || 1
 
-  const statusCounts = STATUSES.map((s) => ({
+  const statusCounts = columns.map((s) => ({
     ...s,
     count: tasks.filter((t) => t.status === s.id).length
   }))
@@ -31,11 +32,11 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, nameOf = i
     return seg
   })
 
-  const doneCount = statusCounts.find((s) => s.id === 'done')?.count ?? 0
+  const doneCount = tasks.filter(isDone).length
 
   const initiativeStats = initiatives.map((i) => {
     const scoped = tasks.filter((t) => t.initiative === i.id)
-    const done = scoped.filter((t) => t.status === 'done').length
+    const done = scoped.filter(isDone).length
     return {
       ...i,
       count: scoped.length,
@@ -59,19 +60,19 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, nameOf = i
   const workload = uniqueOwners.map((name) => {
     const scoped = tasks.filter((t) => t.owner === name)
     const openTasks = scoped
-      .filter((t) => t.status !== 'done')
+      .filter((t) => !isDone(t))
       .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
     return {
       name,
       total: scoped.length,
-      done: scoped.filter((t) => t.status === 'done').length,
+      done: scoped.filter(isDone).length,
       open: openTasks.length,
       progress: avgProgress(scoped),
       openTasks
     }
   }).sort((a, b) => b.open - a.open)
 
-  const unassigned = tasks.filter((t) => !t.owner && t.status !== 'done')
+  const unassigned = tasks.filter((t) => !t.owner && !isDone(t))
 
   return (
     <div className="dashboard">
@@ -182,7 +183,7 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, nameOf = i
                       {person.openTasks.map((t) => (
                         <li key={t.id}>
                           <button className="person-task" onClick={() => onOpenTask(t)}>
-                            <span className="person-task-status" style={{ background: statusMeta(t.status).color }} />
+                            <span className="person-task-status" style={{ background: columnMeta(t.status).color }} />
                             <span className="person-task-title">{t.title || 'Untitled task'}</span>
                             <span className="person-task-meta">{nameOf(t.initiative)}</span>
                             {t.dueDate && (
@@ -233,7 +234,7 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, nameOf = i
                     <span className="overdue-item-main">
                       <span className="overdue-item-title">{t.title}</span>
                       <span className="overdue-item-meta">
-                        {nameOf(t.initiative)} · {statusMeta(t.status).name}
+                        {nameOf(t.initiative)} · {columnMeta(t.status).name}
                       </span>
                     </span>
                     <span className="overdue-item-date">Due {formatDate(t.dueDate)}</span>

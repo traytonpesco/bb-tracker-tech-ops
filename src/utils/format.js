@@ -1,4 +1,5 @@
 // Small formatting and derivation helpers shared across views.
+import { getDoneColumnId } from '../data/columnsStore'
 
 export function initials(name) {
   if (!name) return '?'
@@ -27,15 +28,20 @@ export function formatDate(iso) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+// A task is complete when it sits in the final (rightmost) board column.
+export function isDone(task) {
+  return task?.status === getDoneColumnId()
+}
+
 export function isOverdue(task) {
-  if (!task.dueDate || task.status === 'done') return false
+  if (!task.dueDate || isDone(task)) return false
   const due = new Date(task.dueDate + 'T23:59:59')
   return due.getTime() < Date.now()
 }
 
 // Progress used for rings and bars. Done counts as complete regardless of stored percent.
 export function taskProgress(task) {
-  if (task.status === 'done') return 100
+  if (isDone(task)) return 100
   return Math.max(0, Math.min(100, Number(task.percentDone) || 0))
 }
 

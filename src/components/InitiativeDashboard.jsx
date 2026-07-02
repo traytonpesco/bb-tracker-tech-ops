@@ -1,24 +1,24 @@
-import { STATUSES, statusMeta } from '../data/constants'
-import { isOverdue, formatDate } from '../utils/format'
+import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
+import { isDone, isOverdue, formatDate } from '../utils/format'
 import { resolveProjectId } from '../data/projectsStore'
 import ProgressRing from './ProgressRing'
 import Avatar from './Avatar'
 
 // Overview shown when an initiative is first opened: completion, status
 // breakdown, progress per kanban, and the overdue list, all scoped to it.
-export default function InitiativeDashboard({ tasks, projects, color, onOpenTask, onOpenProject }) {
+export default function InitiativeDashboard({ tasks, projects, columns = DEFAULT_COLUMNS, color, onOpenTask, onOpenProject }) {
   const total = tasks.length
-  const done = tasks.filter((t) => t.status === 'done').length
+  const done = tasks.filter(isDone).length
   const completion = total ? Math.round((done / total) * 100) : 0
 
-  const statusCounts = STATUSES.map((s) => ({
+  const statusCounts = columns.map((s) => ({
     ...s,
     count: tasks.filter((t) => t.status === s.id).length
   }))
 
   const projectStats = projects.map((p) => {
     const scoped = tasks.filter((t) => resolveProjectId(t) === p.id)
-    const pDone = scoped.filter((t) => t.status === 'done').length
+    const pDone = scoped.filter(isDone).length
     return {
       ...p,
       count: scoped.length,
@@ -97,7 +97,7 @@ export default function InitiativeDashboard({ tasks, projects, color, onOpenTask
                     <Avatar name={t.owner} size={24} />
                     <span className="overdue-item-main">
                       <span className="overdue-item-title">{t.title}</span>
-                      <span className="overdue-item-meta">{statusMeta(t.status).name}</span>
+                      <span className="overdue-item-meta">{columnMeta(t.status).name}</span>
                     </span>
                     <span className="overdue-item-date">Due {formatDate(t.dueDate)}</span>
                   </button>

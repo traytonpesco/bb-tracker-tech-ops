@@ -21,6 +21,9 @@ const DEBOUNCE_MS = 300
 const cache = new Map()
 const listeners = new Map() // key -> Set<fn>
 const timers = new Map() // key -> debounce timeout
+const lastSent = new Map() // key -> JSON string we last upserted (to ignore echoes)
+const lastSentAt = new Map() // key -> ISO timestamp we last upserted
+const pendingKeys = new Set() // keys with a local edit not yet flushed to the DB
 
 function readLocal(key) {
   try {
@@ -69,9 +72,17 @@ function subscribeKey(key, fn) {
 }
 
 // Apply an incoming database value: update cache + local mirror and fan out to
-// subscribers. No-ops if the value is identical to avoid render churn / echoes.
-function applyRemote(key, data) {
-  if (JSON.stringify(cache.get(key)) === JSON.stringify(data)) return
+// subscribers. Ignored when it is our own echo or when we still have an unsent
+// local edit for this key (local wins until it flushes), which prevents a
+// stale broadcast from clobbering fresher local state.
+function applyRemote(key, data, updatedAt) {
+  if (pendingKeys.has(key)) return
+  // Ignore our own echo and any broadcast older than our last write.
+  const sentAt = lastSentAt.get(key)
+  if (updatedAt && sentAt && updatedAt <= sentAt) return
+  const incoming = JSON.stringify(data)
+  if (lastSent.get(key) === incoming) return
+  if (JSON.stringify(cache.get(key)) === incoming) return
   cache.set(key, data)
   writeLocal(key, data)
   notify(key)
@@ -81,19 +92,26 @@ function applyRemote(key, data) {
 function pushRemote(key, value) {
   writeLocal(key, value)
   if (!remoteEnabled) return
+  pendingKeys.add(key)
   if (timers.has(key)) clearTimeout(timers.get(key))
   timers.set(
     key,
     setTimeout(async () => {
       timers.delete(key)
+      const payload = JSON.stringify(value)
+      const at = new Date().toISOString()
+      lastSent.set(key, payload)
+      lastSentAt.set(key, at)
       try {
         const { error } = await supabase
           .from(TABLE)
-          .upsert({ key, data: value, updated_at: new Date().toISOString() })
+          .upsert({ key, data: value, updated_at: at })
         if (error) throw error
       } catch (err) {
         console.error('[sync] failed to save', key, err)
         setSyncState('error')
+      } finally {
+        pendingKeys.delete(key)
       }
     }, DEBOUNCE_MS)
   )
@@ -128,9 +146,9 @@ export function bootRemote() {
   booted = true
   ;(async () => {
     try {
-      const { data, error } = await supabase.from(TABLE).select('key,data')
+      const { data, error } = await supabase.from(TABLE).select('key,data,updated_at')
       if (error) throw error
-      data?.forEach((row) => applyRemote(row.key, row.data))
+      data?.forEach((row) => applyRemote(row.key, row.data, row.updated_at))
       setSyncState('ready')
     } catch (err) {
       console.error('[sync] initial load failed', err)
@@ -141,7 +159,7 @@ export function bootRemote() {
       .channel('workspace-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, (payload) => {
         const row = payload.new
-        if (row && row.key) applyRemote(row.key, row.data)
+        if (row && row.key) applyRemote(row.key, row.data, row.updated_at)
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') setSyncState('ready')

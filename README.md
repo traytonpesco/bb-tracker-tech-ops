@@ -71,8 +71,11 @@ if you need per-record conflict handling later.
 
 - **Dark sidebar** with a Dashboard link, an "All Initiatives" view, and one entry per
   initiative, each showing a live progress ring. Selecting one filters the workspace.
-- **Board view (default):** a kanban board with Not Started / In Progress / Done columns.
-  Drag a card between columns to change its status.
+- **Board view (default):** a kanban board that starts with Backlog / In Progress / Done
+  columns. Columns are fully editable: click a column title to rename it, use the "x" to
+  delete it (its tasks move to the first column), and "Add column" to create new ones. Drag
+  a card between columns to change its status. Each column has an "Add task" button, and the
+  final (rightmost) column is treated as "done" for progress math.
 - **List view:** a compact list grouped by stage for quick scanning.
 - **Task cards** show a stage tag, priority dot, owner avatar, due date, and a mini
   progress bar when work has started.
@@ -107,10 +110,11 @@ Each task has: `id`, `initiative`, `stage`, `view` (Admin/Internal, Customer-fac
 Both), `title`, `description`, `owner`, `team`, `status`, `priority`, `startDate`,
 `dueDate`, `percentDone`, `dependencies`, `linkedPRD`.
 
-Seed data lives in `src/data/seed.js` and loads when the shared database has no tasks yet.
-Each collection syncs through `src/data/remote.js`, which keeps an in-memory cache, mirrors
-to `localStorage`, and (when Supabase is configured) reads/writes the `workspace` table and
-listens for realtime changes from other users.
+The board starts empty (no seed data). Each collection (tasks, columns, initiative names,
+projects, PRDs, saved filters) syncs through `src/data/remote.js`, which keeps an in-memory
+cache, mirrors to `localStorage`, and (when Supabase is configured) reads/writes the
+`workspace` table and listens for realtime changes from other users. Self-echoes and stale
+broadcasts are ignored (via the row `updated_at`) so concurrent edits don't clobber data.
 
 ## Project structure
 
@@ -121,6 +125,7 @@ src/
     constants.js          Initiatives, stages, statuses, priorities, lookups
     seed.js               Sample tasks
     remote.js             Shared sync layer (Supabase + localStorage + realtime)
+    columnsStore.js       Editable board columns (add/rename/delete)
     store.js              Task store + createBlankTask
   utils/format.js         Initials, avatar color, dates, progress helpers
   components/

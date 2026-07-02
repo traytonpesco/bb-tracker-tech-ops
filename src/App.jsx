@@ -3,6 +3,7 @@ import { bootRemote } from './data/remote'
 import { useTasks, createBlankTask } from './data/store'
 import { useInitiatives } from './data/initiativesStore'
 import { useProjects, defaultProjectId, resolveProjectId } from './data/projectsStore'
+import { useColumns } from './data/columnsStore'
 import { usePRDs } from './data/prdStore'
 import { useSavedFilters } from './data/filtersStore'
 import { uniqueTags, taskTags } from './utils/format'
@@ -26,6 +27,7 @@ export default function App() {
   const { tasks, upsertTask, updateTask, deleteTask } = useTasks()
   const { initiatives, nameOf, renameInitiative, addInitiative, priorityId, togglePriority } = useInitiatives()
   const { projectsFor, addProject, renameProject, removeProject } = useProjects()
+  const { columns, addColumn, renameColumn, removeColumn } = useColumns()
   const { getDoc, updateDoc } = usePRDs()
   const { filters: savedFilters, addFilter, removeFilter } = useSavedFilters()
 
@@ -73,15 +75,28 @@ export default function App() {
     setIsNewDraft(false)
   }
 
-  const newTask = () => {
+  const newTask = (statusId) => {
     const initiativeId = isAll ? undefined : selectedInitiative
     const projectId = sectionProject
       ? sectionProject.id
       : (initiativeId ? defaultProjectId(initiativeId) : null)
     const blank = createBlankTask(initiativeId, projectId)
+    blank.status = typeof statusId === 'string' ? statusId : (columns[0]?.id ?? blank.status)
     upsertTask(blank)
     setActiveTaskId(blank.id)
     setIsNewDraft(true)
+  }
+
+  // Deleting a column reassigns its tasks to the first remaining column so no
+  // work is orphaned, then removes the column.
+  const handleRemoveColumn = (columnId) => {
+    const fallback = columns.find((c) => c.id !== columnId)?.id
+    if (fallback) {
+      tasks
+        .filter((t) => t.status === columnId)
+        .forEach((t) => updateTask(t.id, { status: fallback }))
+    }
+    removeColumn(columnId)
   }
 
   const closeDetail = () => {
@@ -160,6 +175,7 @@ export default function App() {
         <InitiativeDashboard
           tasks={tasks.filter((t) => t.initiative === selectedInitiative)}
           projects={projects}
+          columns={columns}
           color={initiative?.color || '#6b7280'}
           onOpenTask={openTask}
           onOpenProject={changeSection}
@@ -191,9 +207,14 @@ export default function App() {
         />
         <div className="main-body">
           <Board
+            columns={columns}
             tasks={visibleTasks}
             onOpenTask={openTask}
             onChangeStatus={(id, status) => updateTask(id, { status })}
+            onAddTask={newTask}
+            onRenameColumn={renameColumn}
+            onAddColumn={addColumn}
+            onRemoveColumn={handleRemoveColumn}
           />
         </div>
       </>
@@ -241,6 +262,7 @@ export default function App() {
           <Dashboard
             tasks={tasks}
             initiatives={initiatives}
+            columns={columns}
             nameOf={nameOf}
             onOpenTask={openTask}
             onOpenInitiative={selectInitiative}
@@ -282,9 +304,14 @@ export default function App() {
             <div className="main-body">
               {view === 'board' ? (
                 <Board
+                  columns={columns}
                   tasks={visibleTasks}
                   onOpenTask={openTask}
                   onChangeStatus={(id, status) => updateTask(id, { status })}
+                  onAddTask={newTask}
+                  onRenameColumn={renameColumn}
+                  onAddColumn={addColumn}
+                  onRemoveColumn={handleRemoveColumn}
                 />
               ) : (
                 <ListView
@@ -306,6 +333,7 @@ export default function App() {
           task={activeTask}
           isNew={isNewDraft}
           initiatives={initiatives}
+          columns={columns}
           allTags={allTags}
           projectsFor={projectsFor}
           onChange={(patch) => updateTask(activeTask.id, patch)}
