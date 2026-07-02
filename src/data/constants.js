@@ -48,14 +48,9 @@ export const TEAMS = [
   'Operations'
 ]
 
-// People available to assign as task owners.
-export const PEOPLE = [
-  { name: 'Priya Shah', team: 'Product' },
-  { name: 'Marcus Lee', team: 'Engineering' },
-  { name: 'Dana Ortiz', team: 'Engineering' },
-  { name: 'Sofia Ramos', team: 'Data' },
-  { name: 'Jordan Kim', team: 'Design' }
-]
+// People available to assign as task owners. Add your own via the "+" on the
+// Assignee field; this list starts empty.
+export const PEOPLE = []
 
 // Lookup helpers.
 export const byId = (list, id) => list.find((item) => item.id === id)
