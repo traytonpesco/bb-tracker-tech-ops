@@ -13,6 +13,7 @@ import InitiativeHeader from './components/InitiativeHeader'
 import FilterBar from './components/FilterBar'
 import Board from './components/Board'
 import ListView from './components/ListView'
+import CalendarView from './components/CalendarView'
 import TaskDetail from './components/TaskDetail'
 import Dashboard from './components/Dashboard'
 import InitiativeDashboard from './components/InitiativeDashboard'
@@ -371,6 +372,12 @@ export default function App() {
                   onRenameColumn={renameColumn}
                   onAddColumn={addColumn}
                   onRemoveColumn={handleRemoveColumn}
+                />
+              ) : view === 'calendar' ? (
+                <CalendarView
+                  tasks={visibleTasks}
+                  onOpenTask={openTask}
+                  nameOf={nameOf}
                 />
               ) : (
                 <ListView

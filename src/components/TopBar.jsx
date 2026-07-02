@@ -110,6 +110,18 @@ export default function TopBar({ title, canRename, onRename, isPriority, onToggl
             </svg>
             List
           </button>
+          <button
+            role="tab"
+            aria-selected={view === 'calendar'}
+            className={`view-tab ${view === 'calendar' ? 'active' : ''}`}
+            onClick={() => onChangeView('calendar')}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+              <rect x="1.5" y="2.5" width="13" height="12" rx="1.5" />
+              <path d="M1.5 6h13M5 1.5v2M11 1.5v2" strokeLinecap="round" />
+            </svg>
+            Calendar
+          </button>
         </div>
 
         <button className="btn-primary" onClick={onNewTask}>
