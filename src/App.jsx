@@ -23,6 +23,7 @@ import PrdView from './components/PrdView'
 import KanbanToolbar from './components/KanbanToolbar'
 import SyncStatus from './components/SyncStatus'
 import TrashPanel from './components/TrashPanel'
+import Paywall from './components/Paywall'
 
 export default function App() {
   // Connect to the shared database (no-op when no credentials are set).
@@ -44,6 +45,7 @@ export default function App() {
   const [isNewDraft, setIsNewDraft] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
+  const [showPaywall, setShowPaywall] = useState(true) // joke paywall, once per load
   const [activeTags, setActiveTags] = useState([])
   const [activePeople, setActivePeople] = useState([])
 
@@ -512,6 +514,8 @@ export default function App() {
           onClose={() => setTrashOpen(false)}
         />
       )}
+
+      {showPaywall && <Paywall onClose={() => setShowPaywall(false)} />}
     </div>
   )
 }
