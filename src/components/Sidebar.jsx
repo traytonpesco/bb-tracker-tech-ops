@@ -30,7 +30,8 @@ const SECTION_ICONS = {
 // expandable tree (Obsidian style) revealing its dashboard, PRD, and kanbans.
 export default function Sidebar({
   tasks, initiatives, selectedInitiative, activeScreen, initiativeSection, mobileOpen, priorityId,
-  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onOpenDashboard, onAddInitiative, onCloseMobileNav
+  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onOpenDashboard, onAddInitiative, onCloseMobileNav,
+  trashCount = 0, onOpenTrash
 }) {
   const overall = avgProgress(tasks)
   const [adding, setAdding] = useState(false)
@@ -302,6 +303,18 @@ export default function Sidebar({
           </button>
         )}
       </nav>
+
+      <div className="sidebar-footer">
+        <button className="nav-trash" onClick={onOpenTrash}>
+          <span className="nav-icon" aria-hidden>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M3 4h10M6.5 4V2.5h3V4M4.5 4l.5 9.5h6l.5-9.5M6.5 6.5v5M9.5 6.5v5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="nav-label">Archive</span>
+          {trashCount > 0 && <span className="nav-trash-count">{trashCount}</span>}
+        </button>
+      </div>
     </aside>
   )
 }

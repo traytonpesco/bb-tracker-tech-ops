@@ -44,8 +44,13 @@ export function useProjects() {
     setCustom((prev) => prev.filter((p) => p.id !== id))
   }, [setCustom])
 
+  // Re-add a kanban (from the Trash) using its original id and initiative.
+  const restoreProject = useCallback((project) => {
+    setCustom((prev) => (prev.some((p) => p.id === project.id) ? prev : [...prev, project]))
+  }, [setCustom])
+
   return useMemo(
-    () => ({ projectsFor, projectName, addProject, renameProject, removeProject }),
-    [projectsFor, projectName, addProject, renameProject, removeProject]
+    () => ({ projectsFor, projectName, addProject, renameProject, removeProject, restoreProject }),
+    [projectsFor, projectName, addProject, renameProject, removeProject, restoreProject]
   )
 }

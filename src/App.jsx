@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { bootRemote } from './data/remote'
+import { INITIATIVES } from './data/constants'
 import { useTasks, createBlankTask } from './data/store'
 import { useInitiatives } from './data/initiativesStore'
 import { useProjects, defaultProjectId, resolveProjectId } from './data/projectsStore'
 import { useColumns } from './data/columnsStore'
 import { usePRDs } from './data/prdStore'
 import { useSavedFilters } from './data/filtersStore'
+import { useTrash } from './data/trashStore'
 import { uniqueTags, taskTags } from './utils/format'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
@@ -20,17 +22,19 @@ import InitiativeDashboard from './components/InitiativeDashboard'
 import PrdView from './components/PrdView'
 import KanbanToolbar from './components/KanbanToolbar'
 import SyncStatus from './components/SyncStatus'
+import TrashPanel from './components/TrashPanel'
 
 export default function App() {
   // Connect to the shared database (no-op when no credentials are set).
   useEffect(() => { bootRemote() }, [])
 
   const { tasks, upsertTask, updateTask, deleteTask } = useTasks()
-  const { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, priorityId, togglePriority } = useInitiatives()
-  const { projectsFor, addProject, renameProject, removeProject } = useProjects()
+  const { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, restoreInitiative, priorityId, togglePriority } = useInitiatives()
+  const { projectsFor, addProject, renameProject, removeProject, restoreProject } = useProjects()
   const { columns, addColumn, renameColumn, removeColumn } = useColumns()
-  const { getDocs: getPrdDocs, addDoc: addPrdDoc, updateDoc: updatePrdDoc, removeDoc: removePrdDoc } = usePRDs()
+  const { getDocs: getPrdDocs, addDoc: addPrdDoc, updateDoc: updatePrdDoc, removeDoc: removePrdDoc, restoreDoc: restorePrdDoc } = usePRDs()
   const { filters: savedFilters, addFilter, removeFilter } = useSavedFilters()
+  const { items: trashItems, addToTrash, removeFromTrash } = useTrash()
 
   const [screen, setScreen] = useState('workspace') // 'workspace' | 'dashboard'
   const [selectedInitiative, setSelectedInitiative] = useState('all')
@@ -39,6 +43,7 @@ export default function App() {
   const [activeTaskId, setActiveTaskId] = useState(null)
   const [isNewDraft, setIsNewDraft] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
   const [activeTags, setActiveTags] = useState([])
   const [activePeople, setActivePeople] = useState([])
 
@@ -130,6 +135,15 @@ export default function App() {
   }
 
   const handleDelete = (id) => {
+    const task = tasks.find((t) => t.id === id)
+    if (task) {
+      addToTrash({
+        type: 'task',
+        label: task.title?.trim() || 'Untitled task',
+        context: nameOf(task.initiative),
+        payload: { task }
+      })
+    }
     deleteTask(id)
     setActiveTaskId(null)
     setIsNewDraft(false)
@@ -176,10 +190,35 @@ export default function App() {
 
   const handleDeleteInitiative = (id) => {
     const name = nameOf(id)
-    const count = tasks.filter((t) => t.initiative === id).length
-    const detail = count ? ` This also deletes its ${count} ${count === 1 ? 'task' : 'tasks'}.` : ''
-    if (!window.confirm(`Delete "${name}"?${detail} This cannot be undone.`)) return
-    tasks.filter((t) => t.initiative === id).forEach((t) => deleteTask(t.id))
+    const scoped = tasks.filter((t) => t.initiative === id)
+    const count = scoped.length
+    const detail = count
+      ? ` This removes the initiative, its ${count} ${count === 1 ? 'task' : 'tasks'}, and any of its PRDs.`
+      : ' This removes the initiative and any of its PRDs.'
+    // Require typing the exact initiative name to guard against accidental
+    // deletion of a whole initiative (and everything under it).
+    const answer = window.prompt(
+      `${detail}\n\nYou can restore it later from the Archive.\n\nType the initiative name to confirm:\n${name}`
+    )
+    if (answer == null) return
+    if (answer.trim() !== name.trim()) {
+      window.alert('The name did not match, so nothing was deleted.')
+      return
+    }
+    // Snapshot everything under the initiative so it can be fully restored.
+    addToTrash({
+      type: 'initiative',
+      label: name,
+      payload: {
+        initiative: { id, name, color: initiatives.find((i) => i.id === id)?.color || '#6b7280' },
+        isBuiltIn: INITIATIVES.some((i) => i.id === id),
+        wasPriority: priorityId === id,
+        tasks: scoped,
+        prds: getPrdDocs(id),
+        projects: projectsFor(id).filter((p) => !p.isDefault)
+      }
+    })
+    scoped.forEach((t) => deleteTask(t.id))
     removeInitiative(id)
     setActiveTaskId(null)
     setIsNewDraft(false)
@@ -200,6 +239,16 @@ export default function App() {
   }
 
   const handleDeletePrd = (docId) => {
+    if (!window.confirm('Delete this PRD? You can restore it from the Archive.')) return
+    const doc = getPrdDocs(selectedInitiative).find((d) => d.id === docId)
+    if (doc) {
+      addToTrash({
+        type: 'prd',
+        label: doc.title?.trim() || 'Untitled PRD',
+        context: nameOf(selectedInitiative),
+        payload: { initiativeId: selectedInitiative, doc }
+      })
+    }
     removePrdDoc(selectedInitiative, docId)
     setInitiativeSection('dashboard')
   }
@@ -210,12 +259,54 @@ export default function App() {
         : (projects.find((p) => p.id === initiativeSection)?.name ?? 'Dashboard')
 
   const handleDeleteKanban = (projectId) => {
+    if (!window.confirm('Delete this kanban? Its tasks move to the default board. You can restore it from the Archive.')) return
+    const project = projectsFor(selectedInitiative).find((p) => p.id === projectId)
+    const affected = tasks.filter((t) => t.initiative === selectedInitiative && resolveProjectId(t) === projectId)
+    if (project) {
+      addToTrash({
+        type: 'kanban',
+        label: project.name,
+        context: nameOf(selectedInitiative),
+        payload: {
+          project: { id: project.id, initiative: project.initiative, name: project.name },
+          taskIds: affected.map((t) => t.id)
+        }
+      })
+    }
     const fallback = defaultProjectId(selectedInitiative)
-    tasks
-      .filter((t) => t.initiative === selectedInitiative && resolveProjectId(t) === projectId)
-      .forEach((t) => updateTask(t.id, { project: fallback }))
+    affected.forEach((t) => updateTask(t.id, { project: fallback }))
     removeProject(projectId)
     setInitiativeSection('dashboard')
+  }
+
+  const handleRestore = (entry) => {
+    const p = entry.payload || {}
+    switch (entry.type) {
+      case 'initiative':
+        restoreInitiative({ ...p.initiative, isBuiltIn: p.isBuiltIn, wasPriority: p.wasPriority })
+        ;(p.projects || []).forEach((proj) => restoreProject(proj))
+        ;(p.prds || []).forEach((doc) => restorePrdDoc(p.initiative.id, doc))
+        ;(p.tasks || []).forEach((t) => upsertTask(t))
+        break
+      case 'prd':
+        restorePrdDoc(p.initiativeId, p.doc)
+        break
+      case 'task':
+        upsertTask(p.task)
+        break
+      case 'kanban':
+        restoreProject(p.project)
+        ;(p.taskIds || []).forEach((tid) => updateTask(tid, { project: p.project.id }))
+        break
+      default:
+        break
+    }
+    removeFromTrash(entry.id)
+  }
+
+  const handlePurge = (entry) => {
+    if (!window.confirm('Permanently delete this item? This cannot be undone.')) return
+    removeFromTrash(entry.id)
   }
 
   const renderInitiativeSection = () => {
@@ -297,6 +388,8 @@ export default function App() {
         onOpenDashboard={openDashboard}
         onAddInitiative={handleAddInitiative}
         onCloseMobileNav={() => setMobileNavOpen(false)}
+        trashCount={trashItems.length}
+        onOpenTrash={() => setTrashOpen(true)}
       />
 
       {mobileNavOpen && (
@@ -408,6 +501,15 @@ export default function App() {
           onChange={(patch) => updateTask(activeTask.id, patch)}
           onClose={closeDetail}
           onDelete={handleDelete}
+        />
+      )}
+
+      {trashOpen && (
+        <TrashPanel
+          items={trashItems}
+          onRestore={handleRestore}
+          onPurge={handlePurge}
+          onClose={() => setTrashOpen(false)}
         />
       )}
     </div>

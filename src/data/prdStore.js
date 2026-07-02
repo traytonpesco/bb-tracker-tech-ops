@@ -59,5 +59,14 @@ export function usePRDs() {
     }))
   }, [setPrds])
 
-  return { getDocs, addDoc, updateDoc, removeDoc }
+  // Re-add a PRD (from the Trash) preserving its original id and content.
+  const restoreDoc = useCallback((initiativeId, doc) => {
+    setPrds((prev) => {
+      const list = listFor(prev[initiativeId])
+      if (list.some((d) => d.id === doc.id)) return prev
+      return { ...prev, [initiativeId]: [...list, normalizeDoc(doc)] }
+    })
+  }, [setPrds])
+
+  return { getDocs, addDoc, updateDoc, removeDoc, restoreDoc }
 }

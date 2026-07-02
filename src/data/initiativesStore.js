@@ -85,8 +85,23 @@ export function useInitiatives() {
     setPriorityId((prev) => (prev === id ? null : prev))
   }, [setRemoved, setCustom, setOverrides, setPriorityId])
 
+  // Bring a previously removed initiative back (from the Trash). Built-in ones
+  // are un-hidden and their custom name restored; custom ones are re-added with
+  // their original id so their tasks, PRDs and kanbans reconnect.
+  const restoreInitiative = useCallback((entry) => {
+    const { id, name, color, isBuiltIn, wasPriority } = entry
+    if (isBuiltIn) {
+      setRemoved((prev) => prev.filter((x) => x !== id))
+      const original = INITIATIVES.find((i) => i.id === id)?.name
+      if (name && name !== original) setOverrides((prev) => ({ ...prev, [id]: name }))
+    } else {
+      setCustom((prev) => (prev.some((i) => i.id === id) ? prev : [...prev, { id, name, color }]))
+    }
+    if (wasPriority) setPriorityId(id)
+  }, [setRemoved, setOverrides, setCustom, setPriorityId])
+
   // Guard against a stale priority id (e.g. a removed custom initiative).
   const validPriorityId = initiatives.some((i) => i.id === priorityId) ? priorityId : null
 
-  return { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, priorityId: validPriorityId, togglePriority }
+  return { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, restoreInitiative, priorityId: validPriorityId, togglePriority }
 }
