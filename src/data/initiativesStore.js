@@ -16,12 +16,14 @@ const NEW_COLORS = ['#0d9488', '#c026d3', '#ca8a04', '#dc2626', '#4f46e5', '#65a
 export function useInitiatives() {
   const [overrides, setOverrides] = useSharedState(NAMES_KEY, {})
   const [custom, setCustom] = useSharedState(CUSTOM_KEY, [])
-  const [priorityId, setPriorityId] = useSharedState(PRIORITY_KEY, null)
+  // "No priority" is stored as an empty string, never null: the shared database
+  // column is NOT NULL, so writing null is rejected and the old value sticks.
+  const [priorityId, setPriorityId] = useSharedState(PRIORITY_KEY, '')
   const [removed, setRemoved] = useSharedState(REMOVED_KEY, [])
 
   // Only one initiative can be top priority; selecting the current one clears it.
   const togglePriority = useCallback((id) => {
-    setPriorityId((prev) => (prev === id ? null : id))
+    setPriorityId((prev) => (prev === id ? '' : id))
   }, [setPriorityId])
 
   const initiatives = useMemo(
@@ -82,7 +84,7 @@ export function useInitiatives() {
       delete next[id]
       return next
     })
-    setPriorityId((prev) => (prev === id ? null : prev))
+    setPriorityId((prev) => (prev === id ? '' : prev))
   }, [setRemoved, setCustom, setOverrides, setPriorityId])
 
   // Bring a previously removed initiative back (from the Trash). Built-in ones
