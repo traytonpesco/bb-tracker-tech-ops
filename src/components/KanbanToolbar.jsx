@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
 
-// Slim bar above a kanban to rename or delete it.
-export default function KanbanToolbar({ project, onRename, onDelete }) {
+// Slim bar above a kanban to rename or delete it. Any board (General included)
+// can be deleted while another remains; the last board is protected upstream.
+export default function KanbanToolbar({ project, onRename, onDelete, canDelete = true }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(project.name)
   const inputRef = useRef(null)
@@ -48,16 +49,14 @@ export default function KanbanToolbar({ project, onRename, onDelete }) {
         </button>
       )}
 
-      <button
-        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-400 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400"
-        onClick={() => {
-          if (window.confirm(`Delete the "${project.name}" kanban? Its tasks move to another board.`)) {
-            onDelete(project.id)
-          }
-        }}
-      >
-        Delete kanban
-      </button>
+      {canDelete && (
+        <button
+          className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-400 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400"
+          onClick={() => onDelete(project.id)}
+        >
+          Delete kanban
+        </button>
+      )}
     </div>
   )
 }

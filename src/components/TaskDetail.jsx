@@ -267,7 +267,12 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
                 className={selectClass}
                 style={selectArrow}
                 value={task.initiative}
-                onChange={(e) => onChange({ initiative: e.target.value, project: defaultProjectId(e.target.value) })}
+                onChange={(e) => {
+                  const next = e.target.value
+                  // Move the task to the new initiative's first board.
+                  const firstBoard = projectsFor ? projectsFor(next)[0]?.id : null
+                  onChange({ initiative: next, project: firstBoard ?? defaultProjectId(next) })
+                }}
               >
                 {initiatives.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>

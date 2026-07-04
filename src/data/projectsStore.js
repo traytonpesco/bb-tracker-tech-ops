@@ -3,51 +3,98 @@ import { useSharedState } from './remote'
 
 const STORAGE_KEY = 'bbct.projects.v1'
 
-// Every initiative has an implicit default kanban so existing tasks always
-// have a home. Its id is derived from the initiative id.
-export const defaultProjectId = (initiativeId) => `${initiativeId}::general`
+const GENERAL_SUFFIX = '::general'
+
+// The id every initiative's General board has always used. Kept stable so
+// existing task.project values (and unset ones resolved via the fallback
+// below) keep pointing at the same board across the materialization.
+export const defaultProjectId = (initiativeId) => `${initiativeId}${GENERAL_SUFFIX}`
+
+const initiativeOfGeneralId = (id) =>
+  typeof id === 'string' && id.endsWith(GENERAL_SUFFIX) ? id.slice(0, -GENERAL_SUFFIX.length) : null
 
 // A task belongs to its stored project, or the initiative default if unset.
+// The fallback survives the General materialization on purpose: legacy tasks
+// with project unset still resolve to `${initiative}::general`.
 export const resolveProjectId = (task) => task.project || defaultProjectId(task.initiative)
 
-// Projects are the kanbans inside an initiative. Each initiative starts with a
-// built-in "General" kanban; users can add more, which sync to the shared DB.
+// Projects are the boards inside an initiative. General is a normal, stored,
+// deletable board. Migration is on read: an initiative with no stored row for
+// its General id gets one synthesized (legacy id preserved). A deleted General
+// is kept as a `hidden: true` tombstone row — that is what distinguishes
+// "deleted" from "not yet materialized", so it cannot resurrect.
 export function useProjects() {
-  const [custom, setCustom] = useSharedState(STORAGE_KEY, [])
+  const [stored, setStored] = useSharedState(STORAGE_KEY, [])
 
+  // Boards for an initiative, General first. Synthesizes General when the
+  // initiative has no row (visible or tombstone) for it.
   const projectsFor = useCallback((initiativeId) => {
-    const base = { id: defaultProjectId(initiativeId), initiative: initiativeId, name: 'General', isDefault: true }
-    const extras = custom.filter((p) => p.initiative === initiativeId)
-    return [base, ...extras]
-  }, [custom])
+    const generalId = defaultProjectId(initiativeId)
+    const rows = stored.filter((p) => p.initiative === initiativeId)
+    const generalRow = rows.find((p) => p.id === generalId)
+    const others = rows.filter((p) => p.id !== generalId && !p.hidden)
+    if (generalRow) {
+      return generalRow.hidden ? others : [generalRow, ...others]
+    }
+    return [{ id: generalId, initiative: initiativeId, name: 'General' }, ...others]
+  }, [stored])
 
   const projectName = useCallback((id, initiativeId) => {
+    const row = stored.find((p) => p.id === id)
+    if (row) return row.name
     if (id === defaultProjectId(initiativeId)) return 'General'
-    return custom.find((p) => p.id === id)?.name ?? 'General'
-  }, [custom])
+    return 'General'
+  }, [stored])
 
   const addProject = useCallback((initiativeId, name) => {
     const trimmed = name.trim()
     if (!trimmed) return null
     const id = `prj-${Date.now().toString(36)}`
-    setCustom((prev) => [...prev, { id, initiative: initiativeId, name: trimmed }])
+    setStored((prev) => [...prev, { id, initiative: initiativeId, name: trimmed }])
     return id
-  }, [setCustom])
+  }, [setStored])
 
+  // Renaming a still-synthesized General materializes its row first.
   const renameProject = useCallback((id, name) => {
     const trimmed = name.trim()
     if (!trimmed) return
-    setCustom((prev) => prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p)))
-  }, [setCustom])
+    setStored((prev) => {
+      if (prev.some((p) => p.id === id)) {
+        return prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p))
+      }
+      const initiativeId = initiativeOfGeneralId(id)
+      if (initiativeId) return [...prev, { id, initiative: initiativeId, name: trimmed }]
+      return prev
+    })
+  }, [setStored])
 
+  // Custom boards are removed outright; General becomes a tombstone so the
+  // on-read migration does not re-synthesize it.
   const removeProject = useCallback((id) => {
-    setCustom((prev) => prev.filter((p) => p.id !== id))
-  }, [setCustom])
+    setStored((prev) => {
+      const initiativeId = initiativeOfGeneralId(id)
+      if (!initiativeId) return prev.filter((p) => p.id !== id)
+      if (prev.some((p) => p.id === id)) {
+        return prev.map((p) => (p.id === id ? { ...p, hidden: true } : p))
+      }
+      return [...prev, { id, initiative: initiativeId, name: 'General', hidden: true }]
+    })
+  }, [setStored])
 
-  // Re-add a kanban (from the Trash) using its original id and initiative.
+  // Re-add a board (from the Archive) using its original id and initiative.
+  // A tombstoned General is unhidden instead of duplicated.
   const restoreProject = useCallback((project) => {
-    setCustom((prev) => (prev.some((p) => p.id === project.id) ? prev : [...prev, project]))
-  }, [setCustom])
+    setStored((prev) => {
+      const existing = prev.find((p) => p.id === project.id)
+      if (existing) {
+        if (!existing.hidden) return prev
+        return prev.map((p) =>
+          p.id === project.id ? { ...p, hidden: false, name: project.name ?? p.name } : p
+        )
+      }
+      return [...prev, { id: project.id, initiative: project.initiative, name: project.name }]
+    })
+  }, [setStored])
 
   return useMemo(
     () => ({ projectsFor, projectName, addProject, renameProject, removeProject, restoreProject }),

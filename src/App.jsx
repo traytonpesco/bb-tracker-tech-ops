@@ -119,7 +119,7 @@ export default function App() {
     const initiativeId = isAll ? undefined : selectedInitiative
     const projectId = sectionProject
       ? sectionProject.id
-      : (initiativeId ? defaultProjectId(initiativeId) : null)
+      : (initiativeId ? (projects[0]?.id ?? defaultProjectId(initiativeId)) : null)
     const blank = createBlankTask(initiativeId, projectId)
     blank.status = typeof statusId === 'string' ? statusId : (columns[0]?.id ?? blank.status)
     upsertTask(blank)
@@ -228,7 +228,7 @@ export default function App() {
         wasPriority: priorityId === id,
         tasks: scoped,
         prds: getPrdDocs(id),
-        projects: projectsFor(id).filter((p) => !p.isDefault)
+        projects: projectsFor(id)
       }
     })
     scoped.forEach((t) => deleteTask(t.id))
@@ -272,8 +272,14 @@ export default function App() {
         : (projects.find((p) => p.id === initiativeSection)?.name ?? 'Dashboard')
 
   const handleDeleteKanban = (projectId) => {
-    if (!window.confirm('Delete this kanban? Its tasks move to the default board. You can restore it from the Archive.')) return
-    const project = projectsFor(selectedInitiative).find((p) => p.id === projectId)
+    const boards = projectsFor(selectedInitiative)
+    // Invariant: every initiative keeps at least one board.
+    if (boards.length <= 1) {
+      window.alert('This is the only board in the initiative, so it cannot be deleted. Create another board first.')
+      return
+    }
+    if (!window.confirm('Delete this kanban? Its tasks move to the first remaining board. You can restore it from the Archive.')) return
+    const project = boards.find((p) => p.id === projectId)
     const affected = tasks.filter((t) => t.initiative === selectedInitiative && resolveProjectId(t) === projectId)
     if (project) {
       addToTrash({
@@ -286,7 +292,7 @@ export default function App() {
         }
       })
     }
-    const fallback = defaultProjectId(selectedInitiative)
+    const fallback = boards.find((p) => p.id !== projectId)?.id
     affected.forEach((t) => updateTask(t.id, { project: fallback }))
     removeProject(projectId)
     setInitiativeSection('dashboard')
@@ -350,8 +356,13 @@ export default function App() {
     // A kanban section.
     return (
       <>
-        {sectionProject && !sectionProject.isDefault && (
-          <KanbanToolbar project={sectionProject} onRename={renameProject} onDelete={handleDeleteKanban} />
+        {sectionProject && (
+          <KanbanToolbar
+            project={sectionProject}
+            onRename={renameProject}
+            onDelete={handleDeleteKanban}
+            canDelete={projects.length > 1}
+          />
         )}
         <FilterBar
           availableTags={availableTags}
