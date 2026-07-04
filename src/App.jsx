@@ -338,7 +338,7 @@ export default function App() {
     }
     if (currentPrd) {
       return (
-        <div className="main-body">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
           <PrdView
             doc={currentPrd}
             onChange={(patch) => updatePrdDoc(selectedInitiative, currentPrd.id, patch)}
@@ -366,7 +366,7 @@ export default function App() {
           onSaveFilter={(name) => addFilter(name, activeTags)}
           onRemoveSaved={removeFilter}
         />
-        <div className="main-body">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
           <Board
             columns={columns}
             tasks={visibleTasks}
@@ -475,7 +475,7 @@ export default function App() {
               onSaveFilter={(name) => addFilter(name, activeTags)}
               onRemoveSaved={removeFilter}
             />
-            <div className="main-body">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
               {view === 'board' ? (
                 <Board
                   columns={columns}

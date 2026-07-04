@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Pencil } from 'lucide-react'
 
-// Slim bar above a custom kanban to rename or delete it. The default "General"
-// kanban cannot be removed, so this only renders for user-created kanbans.
+// Slim bar above a kanban to rename or delete it.
 export default function KanbanToolbar({ project, onRename, onDelete }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(project.name)
@@ -21,11 +21,11 @@ export default function KanbanToolbar({ project, onRename, onDelete }) {
   }
 
   return (
-    <div className="kanban-toolbar">
+    <div className="flex items-center justify-between gap-3 px-4 pb-1 md:px-8">
       {editing ? (
         <input
           ref={inputRef}
-          className="kanban-rename-input"
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 outline-none focus:border-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
@@ -35,20 +35,23 @@ export default function KanbanToolbar({ project, onRename, onDelete }) {
           }}
         />
       ) : (
-        <button className="kanban-name-btn" onClick={() => setEditing(true)} title="Rename kanban">
-          <span className="kanban-name">{project.name}</span>
-          <span className="edit-pen" aria-hidden>
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
-              <path d="M11.5 2.5l2 2L6 12l-2.6.6L4 10l7.5-7.5z" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
+        <button
+          className="group -ml-1.5 inline-flex items-center gap-2 rounded-lg px-1.5 py-0.5 hover:bg-slate-900/5 dark:hover:bg-white/10"
+          onClick={() => setEditing(true)}
+          title="Rename kanban"
+        >
+          <span className="text-sm font-semibold">{project.name}</span>
+          <Pencil
+            className="h-3 w-3 text-slate-400 opacity-0 transition-opacity group-hover:opacity-100"
+            aria-hidden
+          />
         </button>
       )}
 
       <button
-        className="kanban-delete"
+        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-400 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400"
         onClick={() => {
-          if (window.confirm(`Delete the "${project.name}" kanban? Its tasks move to General.`)) {
+          if (window.confirm(`Delete the "${project.name}" kanban? Its tasks move to another board.`)) {
             onDelete(project.id)
           }
         }}

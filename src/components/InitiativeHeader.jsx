@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Pencil, Plus, Star, Trash2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 
 // Header for a single initiative: editable name, priority star, the current
 // section breadcrumb, and a New Task action on kanbans. Section navigation
@@ -32,12 +35,12 @@ export default function InitiativeHeader({
   }
 
   return (
-    <header className="topbar">
-      <div className="topbar-heading">
+    <header className="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-5 md:px-8 md:pt-6">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
         {editing ? (
           <input
             ref={inputRef}
-            className="topbar-title-input"
+            className="min-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xl font-bold tracking-tight text-slate-900 outline-none focus:border-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commit}
@@ -47,53 +50,59 @@ export default function InitiativeHeader({
             }}
           />
         ) : (
-          <button className="topbar-title-btn editable" onClick={() => setEditing(true)} title="Rename initiative">
-            <h1 className="topbar-title">{title}</h1>
-            <span className="edit-pen" aria-hidden>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4">
-                <path d="M11.5 2.5l2 2L6 12l-2.6.6L4 10l7.5-7.5z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
+          <button
+            className="group -ml-1.5 flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-0.5 text-left hover:bg-slate-900/5 dark:hover:bg-white/10"
+            onClick={() => setEditing(true)}
+            title="Rename initiative"
+          >
+            <h1 className="truncate text-xl font-bold tracking-tight">{title}</h1>
+            <Pencil
+              className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-60 transition-opacity group-hover:opacity-100"
+              aria-hidden
+            />
           </button>
         )}
 
         <button
-          className={`priority-toggle ${isPriority ? 'active' : ''}`}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors',
+            isPriority
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-600 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-400'
+              : 'border-slate-200 text-slate-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 dark:border-slate-800 dark:hover:border-emerald-800 dark:hover:bg-emerald-950 dark:hover:text-emerald-400'
+          )}
           onClick={onTogglePriority}
           title={isPriority ? 'Remove as top priority' : 'Set as top priority'}
           aria-pressed={isPriority}
         >
-          <svg viewBox="0 0 16 16" width="15" height="15" fill={isPriority ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4">
-            <path d="M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.9 4.2 13.4l.7-4.3-3.1-3 4.3-.6z" strokeLinejoin="round" />
-          </svg>
-          {isPriority && <span className="priority-toggle-text">Top priority</span>}
+          <Star className={cn('h-3.5 w-3.5', isPriority && 'fill-current')} aria-hidden />
+          {isPriority && <span>Top priority</span>}
         </button>
 
         {onDelete && (
           <button
-            className="initiative-delete"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-400 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400"
             onClick={onDelete}
             title="Delete initiative"
             aria-label="Delete initiative"
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4">
-              <path d="M3 4.5h10M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
           </button>
         )}
 
-        <span className="topbar-section" aria-hidden>/</span>
-        <span className="topbar-section-label">{sectionLabel}</span>
+        <span className="text-slate-300 dark:text-slate-600" aria-hidden>/</span>
+        <span className="truncate text-sm font-medium text-slate-500 dark:text-slate-400">{sectionLabel}</span>
       </div>
 
-      <div className="topbar-actions">
+      <div className="flex items-center gap-3">
         {showNewTask && (
           <>
-            <span className="topbar-count">{taskCount} {taskCount === 1 ? 'task' : 'tasks'}</span>
-            <button className="btn-primary" onClick={onNewTask}>
-              <span className="btn-plus" aria-hidden>+</span>
+            <span className="rounded-full bg-slate-900/5 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:bg-white/10 dark:text-slate-400">
+              {taskCount} {taskCount === 1 ? 'task' : 'tasks'}
+            </span>
+            <Button className="rounded-full" size="sm" onClick={onNewTask}>
+              <Plus className="mr-1 h-4 w-4" aria-hidden />
               New Task
-            </button>
+            </Button>
           </>
         )}
       </div>
