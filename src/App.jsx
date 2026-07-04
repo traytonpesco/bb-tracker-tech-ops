@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Menu } from 'lucide-react'
+import { Shell } from '@/components/layout/Shell'
 import { bootRemote } from './data/remote'
 import { INITIATIVES } from './data/constants'
 import { useTasks, createBlankTask } from './data/store'
@@ -48,6 +50,15 @@ export default function App() {
   const [showPaywall, setShowPaywall] = useState(true) // joke paywall, once per load
   const [activeTags, setActiveTags] = useState([])
   const [activePeople, setActivePeople] = useState([])
+
+  // Light/dark theme (device preference, mirrors cloud's toggle).
+  const [isDark, setIsDark] = useState(() => {
+    try { return localStorage.getItem('bbct.theme.v1') === 'dark' } catch { return false }
+  })
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark)
+    try { localStorage.setItem('bbct.theme.v1', isDark ? 'dark' : 'light') } catch { /* device pref only */ }
+  }, [isDark])
 
   const isAll = selectedInitiative === 'all'
   const isInitiative = screen === 'workspace' && !isAll
@@ -372,7 +383,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <Shell isDark={isDark}>
       <Sidebar
         tasks={tasks}
         initiatives={initiatives}
@@ -392,24 +403,29 @@ export default function App() {
         onCloseMobileNav={() => setMobileNavOpen(false)}
         trashCount={trashItems.length}
         onOpenTrash={() => setTrashOpen(true)}
+        isDark={isDark}
+        onToggleDark={() => setIsDark((v) => !v)}
       />
 
       {mobileNavOpen && (
-        <div className="mobile-nav-scrim" onClick={() => setMobileNavOpen(false)} />
+        <div
+          className="fixed inset-0 z-[35] bg-black/45 backdrop-blur-[1px] md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
       )}
 
-      <main className="main">
-        <div className="mobile-topbar">
+      <main className="relative flex h-screen min-h-0 flex-col overflow-hidden md:pl-[280px]">
+        <div className="flex shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-3.5 py-2.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/80">
           <button
-            className="hamburger"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 active:bg-slate-100 dark:text-slate-300 dark:active:bg-slate-800"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Open navigation"
           >
-            <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M3 6h14M3 10h14M3 14h14" strokeLinecap="round" />
-            </svg>
+            <Menu className="h-5 w-5" aria-hidden />
           </button>
-          <span className="mobile-brand">Bright.Blue Connect</span>
+          <span className="text-sm font-semibold tracking-tight">
+            bright.blue <span className="font-normal text-slate-400">Connect</span>
+          </span>
         </div>
 
         {screen === 'dashboard' ? (
@@ -516,6 +532,6 @@ export default function App() {
       )}
 
       {showPaywall && <Paywall onClose={() => setShowPaywall(false)} />}
-    </div>
+    </Shell>
   )
 }
