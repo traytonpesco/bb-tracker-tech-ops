@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { ExternalLink, Plus, X } from 'lucide-react'
+import { Download, ExternalLink, Eye, EyeOff, FileText, Link2, Link2Off, Paperclip, Plus, Upload, X } from 'lucide-react'
 import { INITIATIVES, PRIORITIES, priorityMeta } from '../data/constants'
 import { DEFAULT_COLUMNS, columnMeta } from '../data/columnsStore'
 import { useOptions } from '../data/optionsStore'
-import { taskProgress, taskTags } from '../utils/format'
+import { taskProgress, taskTags, downloadDoc } from '../utils/format'
 import { defaultProjectId, resolveProjectId } from '../data/projectsStore'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import Avatar from './Avatar'
+import { HtmlDocFrame } from './PrdView'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -70,6 +71,179 @@ function MarkdownNotes({ value, onChange }) {
         <div className="py-3 text-xs text-slate-400 dark:text-slate-500">Nothing to preview yet.</div>
       )}
     </label>
+  )
+}
+
+const docActionBtnClass =
+  'inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-100'
+
+// Linked document for a task. Documents are references, not copies: the task
+// stores only linkedDocId, resolved within the task's initiative. Attach an
+// existing doc, upload a file (which creates a doc in the initiative's
+// Documents folder first), or fall back to an external URL (legacy linkedPRD).
+// From here a doc can only be unlinked — deleting lives in the Documents view.
+function LinkedDocSection({ task, docsFor, onChange, onOpenDoc, onCreateDoc }) {
+  const docs = docsFor ? docsFor(task.initiative) : []
+  const linked = task.linkedDocId ? docs.find((d) => d.id === task.linkedDocId) || null : null
+  const [attaching, setAttaching] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [showUrlInput, setShowUrlInput] = useState(false)
+  const fileRef = useRef(null)
+
+  const previewHtml = useMemo(() => {
+    if (!linked || !previewOpen || linked.format === 'html') return ''
+    return DOMPurify.sanitize(marked.parse(linked.markdown || ''))
+  }, [linked, previewOpen])
+
+  const attachDoc = (docId) => {
+    if (docId) onChange({ linkedDocId: docId })
+    setAttaching(false)
+  }
+
+  const uploadFile = (file) => {
+    if (!file || !onCreateDoc) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = String(reader.result || '')
+      const isHtml = /\.html?$/i.test(file.name)
+      const title = file.name.replace(/\.(md|markdown|txt|html?)$/i, '')
+      const id = onCreateDoc(
+        task.initiative,
+        title,
+        isHtml ? { html: text, format: 'html' } : { markdown: text, format: 'markdown' }
+      )
+      if (id) attachDoc(id)
+    }
+    reader.readAsText(file)
+  }
+
+  return (
+    <div className={fieldClass}>
+      <span className={fieldLabelClass}>Linked document</span>
+
+      {linked ? (
+        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2 bg-slate-900/[0.03] px-3 py-2.5 dark:bg-white/5">
+            <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+              {linked.title.trim() || 'Untitled document'}
+            </span>
+            <span className="rounded-full bg-slate-900/5 px-2 py-px text-[10px] font-semibold uppercase text-slate-400 dark:bg-white/10 dark:text-slate-500">
+              {linked.format === 'html' ? 'HTML' : 'MD'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 pt-1.5">
+            <button className={docActionBtnClass} onClick={() => setPreviewOpen((v) => !v)}>
+              {previewOpen ? <EyeOff className="h-3 w-3" aria-hidden /> : <Eye className="h-3 w-3" aria-hidden />}
+              Preview
+            </button>
+            <button
+              className={docActionBtnClass}
+              onClick={() => onOpenDoc && onOpenDoc(task.initiative, linked.id)}
+              title="Open in the Documents view"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden />
+              Open
+            </button>
+            <button className={docActionBtnClass} onClick={() => downloadDoc(linked)}>
+              <Download className="h-3 w-3" aria-hidden />
+              Download
+            </button>
+            <button
+              className={cn(docActionBtnClass, 'ml-auto hover:border-red-300 hover:text-red-600 dark:hover:border-red-900 dark:hover:text-red-400')}
+              onClick={() => { setPreviewOpen(false); onChange({ linkedDocId: '' }) }}
+              title="Remove the link (the document itself is kept)"
+            >
+              <Link2Off className="h-3 w-3" aria-hidden />
+              Unlink
+            </button>
+          </div>
+          {previewOpen && (
+            <div className="border-t border-slate-200 p-2 dark:border-slate-800">
+              {linked.format === 'html' ? (
+                <HtmlDocFrame
+                  html={linked.html || ''}
+                  title={linked.title.trim() || 'HTML document'}
+                  className="max-h-[360px] rounded-lg"
+                />
+              ) : (
+                <article className="notes-preview" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+              )}
+            </div>
+          )}
+        </div>
+      ) : attaching ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          {docs.length > 0 && (
+            <select
+              className={selectClass}
+              style={selectArrow}
+              defaultValue=""
+              onChange={(e) => attachDoc(e.target.value)}
+            >
+              <option value="" disabled>Pick a document in this initiative…</option>
+              {docs.map((d) => (
+                <option key={d.id} value={d.id}>{d.title.trim() || 'Untitled document'}</option>
+              ))}
+            </select>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button className={docActionBtnClass} onClick={() => fileRef.current?.click()}>
+              <Upload className="h-3 w-3" aria-hidden />
+              Upload file
+            </button>
+            <button className={docActionBtnClass} onClick={() => { setShowUrlInput(true); setAttaching(false) }}>
+              <Link2 className="h-3 w-3" aria-hidden />
+              External URL
+            </button>
+            <button
+              className={cn(docActionBtnClass, 'ml-auto')}
+              onClick={() => setAttaching(false)}
+            >
+              Cancel
+            </button>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/html,text/plain"
+            hidden
+            onChange={(e) => uploadFile(e.target.files?.[0])}
+          />
+        </div>
+      ) : (
+        <button
+          className="inline-flex items-center gap-1.5 self-start rounded-full border border-dashed border-slate-300 px-3 py-1.5 text-xs text-slate-500 transition-colors hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-100"
+          onClick={() => setAttaching(true)}
+        >
+          <Paperclip className="h-3.5 w-3.5" aria-hidden />
+          Attach
+        </button>
+      )}
+
+      {(showUrlInput || task.linkedPRD) && (
+        <>
+          <input
+            className={inputClass}
+            type="url"
+            value={task.linkedPRD}
+            placeholder="https:// (external link)"
+            onChange={(e) => onChange({ linkedPRD: e.target.value })}
+          />
+          {task.linkedPRD && (
+            <a
+              className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-primary hover:underline"
+              href={task.linkedPRD}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open external link
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            </a>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
@@ -144,7 +318,7 @@ function AddableSelect({ label, addLabel, onAdd, onAdded, children }) {
 
 // Slide-over panel showing every field of a task, fully editable.
 // Every change calls onChange immediately so the store persists right away.
-export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, columns = DEFAULT_COLUMNS, allTags = [], projectsFor, onChange, onClose, onDelete }) {
+export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, columns = DEFAULT_COLUMNS, allTags = [], projectsFor, docsFor, onOpenDoc, onCreateDoc, onChange, onClose, onDelete }) {
   const [tagDraft, setTagDraft] = useState('')
   const { people, views, stages, teams, addPerson, addView, addStage, addTeam } = useOptions()
 
@@ -394,28 +568,13 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
             />
           </label>
 
-          <label className={fieldClass}>
-            <span className={fieldLabelClass}>Linked PRD</span>
-            <input
-              className={inputClass}
-              type="url"
-              value={task.linkedPRD}
-              placeholder="https://"
-              onChange={set('linkedPRD')}
-            />
-          </label>
-
-          {task.linkedPRD && (
-            <a
-              className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-primary hover:underline"
-              href={task.linkedPRD}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open linked PRD
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-            </a>
-          )}
+          <LinkedDocSection
+            task={task}
+            docsFor={docsFor}
+            onChange={onChange}
+            onOpenDoc={onOpenDoc}
+            onCreateDoc={onCreateDoc}
+          />
         </div>
 
         <footer className="flex shrink-0 items-center justify-between border-t border-slate-200 px-5 py-3.5 dark:border-slate-800">

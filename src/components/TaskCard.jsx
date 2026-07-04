@@ -1,17 +1,24 @@
+import { useState } from 'react'
+import { Paperclip } from 'lucide-react'
 import { priorityMeta, initiativeColor } from '../data/constants'
 import { stageMeta } from '../data/optionsStore'
 import { taskProgress, isOverdue, formatDate, taskTags } from '../utils/format'
 import { cn } from '@/lib/utils'
 import Avatar from './Avatar'
 
-// Board card: title, stage tag, priority dot, owner avatar, and a mini progress bar.
-export default function TaskCard({ task, onOpen, onDragStart, onDragEnd, dragging }) {
+const DOC_MIME = 'application/x-bbct-doc'
+
+// Board card: title, stage tag, priority dot, owner avatar, and a mini progress
+// bar. Also a drop target for sidebar documents (application/x-bbct-doc),
+// distinct from task-move drags (text/plain).
+export default function TaskCard({ task, onOpen, onDragStart, onDragEnd, dragging, onLinkDoc }) {
   const stage = stageMeta(task.stage)
   const priority = priorityMeta(task.priority)
   const progress = taskProgress(task)
   const overdue = isOverdue(task)
   const barColor = initiativeColor(task.initiative)
   const tags = taskTags(task)
+  const [docOver, setDocOver] = useState(false)
 
   return (
     <article
@@ -20,11 +27,28 @@ export default function TaskCard({ task, onOpen, onDragStart, onDragEnd, draggin
         'hover:-translate-y-px hover:border-slate-300 hover:shadow-md',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
         'dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700',
-        dragging && 'opacity-45 shadow-lg'
+        dragging && 'opacity-45 shadow-lg',
+        docOver && 'border-primary ring-2 ring-primary/30'
       )}
       draggable
       onDragStart={(e) => onDragStart(e, task)}
       onDragEnd={onDragEnd}
+      onDragOver={(e) => {
+        if (!onLinkDoc || !e.dataTransfer.types.includes(DOC_MIME)) return
+        e.preventDefault()
+        e.stopPropagation()
+        e.dataTransfer.dropEffect = 'link'
+        setDocOver(true)
+      }}
+      onDragLeave={() => setDocOver(false)}
+      onDrop={(e) => {
+        const docId = e.dataTransfer.getData(DOC_MIME)
+        if (!onLinkDoc || !docId) return
+        e.preventDefault()
+        e.stopPropagation()
+        setDocOver(false)
+        onLinkDoc(task.id, docId)
+      }}
       onClick={() => onOpen(task)}
       tabIndex={0}
       onKeyDown={(e) => {
@@ -75,7 +99,10 @@ export default function TaskCard({ task, onOpen, onDragStart, onDragEnd, draggin
             </span>
           )}
         </div>
-        <span className="text-[11px] tabular-nums text-slate-400 dark:text-slate-500">{task.id}</span>
+        <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
+          {task.linkedDocId && <Paperclip className="h-3 w-3" aria-hidden title="Has a linked document" />}
+          {task.id}
+        </span>
       </div>
 
       {progress > 0 && (

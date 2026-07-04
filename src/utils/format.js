@@ -61,3 +61,21 @@ export function uniqueTags(tasks) {
   tasks.forEach((t) => taskTags(t).forEach((tag) => set.add(tag)))
   return [...set].sort((a, b) => a.localeCompare(b))
 }
+
+// Download a document as a .md or .html file, named after its title.
+// Shared by the task panel's linked-doc row and the Documents view toolbar.
+export function downloadDoc(doc) {
+  if (!doc) return
+  const isHtml = doc.format === 'html'
+  const content = isHtml ? (doc.html || '') : (doc.markdown || '')
+  const base = (doc.title || '').trim().replace(/[\\/:*?"<>|]/g, '-') || 'document'
+  const blob = new Blob([content], { type: isHtml ? 'text/html' : 'text/markdown' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = base + (isHtml ? '.html' : '.md')
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

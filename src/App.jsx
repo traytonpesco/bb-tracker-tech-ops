@@ -251,19 +251,56 @@ export default function App() {
     if (id) selectSection(initiativeId, id)
   }
 
-  const handleDeletePrd = (docId) => {
-    if (!window.confirm('Delete this PRD? You can restore it from the Archive.')) return
-    const doc = getPrdDocs(selectedInitiative).find((d) => d.id === docId)
+  // Documents are deleted only from the Documents folder / document view;
+  // tasks can merely unlink. Deleting archives the doc and sweeps every
+  // task's linkedDocId so no task points at a missing document.
+  const handleDeletePrd = (initiativeId, docId) => {
+    if (!window.confirm('Delete this document? Linked tasks keep their other data; the link is removed. You can restore the document from the Archive.')) return
+    const doc = getPrdDocs(initiativeId).find((d) => d.id === docId)
     if (doc) {
       addToTrash({
         type: 'prd',
-        label: doc.title?.trim() || 'Untitled PRD',
-        context: nameOf(selectedInitiative),
-        payload: { initiativeId: selectedInitiative, doc }
+        label: doc.title?.trim() || 'Untitled document',
+        context: nameOf(initiativeId),
+        payload: { initiativeId, doc }
       })
     }
-    removePrdDoc(selectedInitiative, docId)
-    setInitiativeSection('dashboard')
+    removePrdDoc(initiativeId, docId)
+    // Auto-unlink everywhere.
+    tasks
+      .filter((t) => t.linkedDocId === docId)
+      .forEach((t) => updateTask(t.id, { linkedDocId: '' }))
+    if (selectedInitiative === initiativeId && initiativeSection === docId) {
+      setInitiativeSection('dashboard')
+    }
+  }
+
+  // Link a sidebar document dragged onto a task card. References resolve
+  // within the task's own initiative — cross-initiative links are rejected.
+  const handleLinkDoc = (taskId, docId) => {
+    const task = tasks.find((t) => t.id === taskId)
+    if (!task) return
+    const doc = getPrdDocs(task.initiative).find((d) => d.id === docId)
+    if (!doc) {
+      window.alert('Documents can only be linked to tasks in the same initiative.')
+      return
+    }
+    updateTask(taskId, { linkedDocId: docId })
+  }
+
+  // Create a document from the task panel (upload). It lands in the
+  // initiative's Documents folder and the caller links it to the task.
+  const handleCreateDoc = (initiativeId, title, patch) => {
+    const id = addPrdDoc(initiativeId, title)
+    if (id && patch) updatePrdDoc(initiativeId, id, patch)
+    return id
+  }
+
+  // Jump from a task's linked-doc row to the document itself.
+  const openDoc = (initiativeId, docId) => {
+    selectSection(initiativeId, docId)
+    setActiveTaskId(null)
+    setIsNewDraft(false)
   }
 
   const currentSectionLabel =
@@ -348,7 +385,7 @@ export default function App() {
           <PrdView
             doc={currentPrd}
             onChange={(patch) => updatePrdDoc(selectedInitiative, currentPrd.id, patch)}
-            onDelete={() => handleDeletePrd(currentPrd.id)}
+            onDelete={() => handleDeletePrd(selectedInitiative, currentPrd.id)}
           />
         </div>
       )
@@ -387,6 +424,7 @@ export default function App() {
             onRenameColumn={renameColumn}
             onAddColumn={addColumn}
             onRemoveColumn={handleRemoveColumn}
+            onLinkDoc={handleLinkDoc}
           />
         </div>
       </>
@@ -409,6 +447,7 @@ export default function App() {
         onSelectSection={selectSection}
         onAddKanban={handleAddKanban}
         onAddPrd={handleAddPrd}
+        onDeleteDoc={handleDeletePrd}
         onOpenDashboard={openDashboard}
         onAddInitiative={handleAddInitiative}
         onCloseMobileNav={() => setMobileNavOpen(false)}
@@ -497,6 +536,7 @@ export default function App() {
                   onRenameColumn={renameColumn}
                   onAddColumn={addColumn}
                   onRemoveColumn={handleRemoveColumn}
+                  onLinkDoc={handleLinkDoc}
                 />
               ) : view === 'calendar' ? (
                 <CalendarView
@@ -527,6 +567,9 @@ export default function App() {
           columns={columns}
           allTags={allTags}
           projectsFor={projectsFor}
+          docsFor={getPrdDocs}
+          onOpenDoc={openDoc}
+          onCreateDoc={handleCreateDoc}
           onChange={(patch) => updateTask(activeTask.id, patch)}
           onClose={closeDetail}
           onDelete={handleDelete}

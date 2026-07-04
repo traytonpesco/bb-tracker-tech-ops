@@ -16,7 +16,8 @@ export default function Board({
   onAddTask,
   onRenameColumn,
   onAddColumn,
-  onRemoveColumn
+  onRemoveColumn,
+  onLinkDoc
 }) {
   const [draggingId, setDraggingId] = useState(null)
   const [overColumn, setOverColumn] = useState(null)
@@ -117,6 +118,8 @@ export default function Board({
               overColumn === status.id && 'border-primary/40 bg-primary/5 dark:bg-primary/10'
             )}
             onDragOver={(e) => {
+              // Doc drags target task cards, not columns.
+              if (e.dataTransfer.types.includes('application/x-bbct-doc')) return
               e.preventDefault()
               e.dataTransfer.dropEffect = 'move'
               if (overColumn !== status.id) setOverColumn(status.id)
@@ -172,6 +175,7 @@ export default function Board({
                   onOpen={onOpenTask}
                   onDragStart={handleDragStart}
                   onDragEnd={handleDragEnd}
+                  onLinkDoc={onLinkDoc}
                 />
               ))}
               {columnTasks.length === 0 && (

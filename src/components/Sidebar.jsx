@@ -3,6 +3,8 @@ import {
   Archive,
   ChevronRight,
   FileText,
+  FolderOpen,
+  Folder,
   LayoutDashboard,
   Layers,
   Moon,
@@ -10,6 +12,7 @@ import {
   SquareKanban,
   Star,
   Sun,
+  Trash2,
   X
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -38,7 +41,7 @@ const addInputClass =
 // the light/dark toggle. Slides in as a drawer on mobile.
 export default function Sidebar({
   tasks, initiatives, selectedInitiative, activeScreen, initiativeSection, mobileOpen, priorityId,
-  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onOpenDashboard, onAddInitiative, onCloseMobileNav,
+  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onDeleteDoc, onOpenDashboard, onAddInitiative, onCloseMobileNav,
   trashCount = 0, onOpenTrash, isDark = false, onToggleDark
 }) {
   const overall = avgProgress(tasks)
@@ -128,53 +131,113 @@ export default function Sidebar({
   const priorityInitiative = initiatives.find((i) => i.id === priorityId) || null
   const restInitiatives = initiatives.filter((i) => i.id !== priorityId)
 
+  // Documents folders default open for the selected initiative.
+  const [docsOpen, setDocsOpen] = useState({})
+  const isDocsOpen = (id) => docsOpen[id] ?? true
+  const toggleDocs = (id) => setDocsOpen((prev) => ({ ...prev, [id]: !isDocsOpen(id) }))
+
   const renderSections = (initiative) => {
     const isSel = activeScreen === 'workspace' && selectedInitiative === initiative.id
     const prdDocs = prdsFor(initiative.id)
-    const sections = [
-      { key: 'dashboard', label: 'Dashboard', icon: SECTION_ICONS.dashboard },
-      ...prdDocs.map((d) => ({ key: d.id, label: d.title.trim() || 'Untitled PRD', icon: SECTION_ICONS.prd })),
-      ...projectsFor(initiative.id).map((p) => ({ key: p.id, label: p.name, icon: SECTION_ICONS.kanban }))
-    ]
+    const docsExpanded = isDocsOpen(initiative.id)
+    const sectionBtnClass = (active) =>
+      cn(
+        'flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left transition-colors',
+        active
+          ? 'bg-primary/10 font-medium text-primary dark:bg-primary/20'
+          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+      )
+    const addBtnClass =
+      'flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-100'
     return (
       <div className="ml-[22px] flex flex-col gap-px border-l border-slate-200 py-1 pl-2 dark:border-slate-800">
-        {sections.map((s) => (
-          <button
-            key={s.key}
-            className={cn(
-              'flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left transition-colors',
-              isSel && initiativeSection === s.key
-                ? 'bg-primary/10 font-medium text-primary dark:bg-primary/20'
-                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+        <button
+          className={sectionBtnClass(isSel && initiativeSection === 'dashboard')}
+          onClick={() => onSelectSection(initiative.id, 'dashboard')}
+        >
+          <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.dashboard}</span>
+          <span className="min-w-0 flex-1 truncate">Dashboard</span>
+        </button>
+
+        {/* Documents folder: every doc (markdown or HTML) for this initiative.
+            Items drag onto task cards to link; delete lives only here. */}
+        <button
+          className={cn(sectionBtnClass(false), 'text-slate-400 dark:text-slate-500')}
+          onClick={() => toggleDocs(initiative.id)}
+          aria-expanded={docsExpanded}
+        >
+          {docsExpanded
+            ? <FolderOpen className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+            : <Folder className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />}
+          <span className="min-w-0 flex-1 truncate font-medium">Documents</span>
+          <span className="text-[10.5px] tabular-nums">{prdDocs.length}</span>
+          <ChevronRight
+            className={cn('h-3 w-3 shrink-0 transition-transform', docsExpanded && 'rotate-90')}
+            aria-hidden
+          />
+        </button>
+        {docsExpanded && (
+          <div className="ml-3 flex flex-col gap-px border-l border-slate-200 pl-1.5 dark:border-slate-800">
+            {prdDocs.map((d) => (
+              <div key={d.id} className="group/doc relative flex items-center">
+                <button
+                  className={cn(sectionBtnClass(isSel && initiativeSection === d.id), 'pr-7')}
+                  onClick={() => onSelectSection(initiative.id, d.id)}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'link'
+                    e.dataTransfer.setData('application/x-bbct-doc', d.id)
+                  }}
+                  title="Drag onto a task card to link"
+                >
+                  <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.prd}</span>
+                  <span className="min-w-0 flex-1 truncate">{d.title.trim() || 'Untitled document'}</span>
+                </button>
+                <button
+                  className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded-full text-slate-400 opacity-0 transition-opacity hover:bg-red-600/10 hover:text-red-600 group-hover/doc:opacity-100 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                  onClick={() => onDeleteDoc(initiative.id, d.id)}
+                  aria-label={`Delete ${d.title.trim() || 'Untitled document'}`}
+                  title="Delete document"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden />
+                </button>
+              </div>
+            ))}
+            {addingPrdFor === initiative.id ? (
+              <input
+                ref={prdInputRef}
+                className={cn(addInputClass, 'my-0.5 text-xs')}
+                value={prdDraft}
+                placeholder="Document title (optional)"
+                onChange={(e) => setPrdDraft(e.target.value)}
+                onBlur={() => submitPrd(initiative.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitPrd(initiative.id)
+                  if (e.key === 'Escape') cancelPrd()
+                }}
+              />
+            ) : (
+              <button
+                className={addBtnClass}
+                onClick={() => { setPrdDraft(''); setAddingPrdFor(initiative.id) }}
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">New document</span>
+              </button>
             )}
-            onClick={() => onSelectSection(initiative.id, s.key)}
+          </div>
+        )}
+
+        {projectsFor(initiative.id).map((p) => (
+          <button
+            key={p.id}
+            className={sectionBtnClass(isSel && initiativeSection === p.id)}
+            onClick={() => onSelectSection(initiative.id, p.id)}
           >
-            <span className="shrink-0 opacity-80" aria-hidden>{s.icon}</span>
-            <span className="min-w-0 flex-1 truncate">{s.label}</span>
+            <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.kanban}</span>
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
           </button>
         ))}
-        {addingPrdFor === initiative.id ? (
-          <input
-            ref={prdInputRef}
-            className={cn(addInputClass, 'my-0.5 text-xs')}
-            value={prdDraft}
-            placeholder="PRD title (optional)"
-            onChange={(e) => setPrdDraft(e.target.value)}
-            onBlur={() => submitPrd(initiative.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submitPrd(initiative.id)
-              if (e.key === 'Escape') cancelPrd()
-            }}
-          />
-        ) : (
-          <button
-            className="flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-            onClick={() => { setPrdDraft(''); setAddingPrdFor(initiative.id) }}
-          >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">New PRD</span>
-          </button>
-        )}
         {addingKanbanFor === initiative.id ? (
           <input
             ref={kanbanInputRef}

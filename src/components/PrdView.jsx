@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { Trash2, Upload } from 'lucide-react'
+import { Download, Trash2, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { downloadDoc } from '../utils/format'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -141,18 +142,30 @@ export default function PrdView({ doc, onChange, onDelete }) {
             </button>
           </div>
         </div>
-        <label className="cursor-pointer">
-          <input
-            type="file"
-            accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/html,text/plain"
-            onChange={(e) => readFile(e.target.files?.[0])}
-            hidden
-          />
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500">
-            <Upload className="h-3.5 w-3.5" aria-hidden />
-            Upload {format === 'html' ? '.html' : '.md'}
-          </span>
-        </label>
+        <div className="flex items-center gap-2">
+          {hasContent && (
+            <button
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500"
+              onClick={() => downloadDoc(doc)}
+              title="Download this document"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden />
+              Download
+            </button>
+          )}
+          <label className="cursor-pointer">
+            <input
+              type="file"
+              accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/html,text/plain"
+              onChange={(e) => readFile(e.target.files?.[0])}
+              hidden
+            />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500">
+              <Upload className="h-3.5 w-3.5" aria-hidden />
+              Upload {format === 'html' ? '.html' : '.md'}
+            </span>
+          </label>
+        </div>
       </div>
 
       {mode === 'edit' ? (
