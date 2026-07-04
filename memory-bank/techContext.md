@@ -2,12 +2,18 @@
 
 ## Stack
 - **React 18** + **Vite 6** (`@vitejs/plugin-react`). ESM (`"type": "module"`).
-- **Plain CSS**, all in `src/styles/index.css` (design tokens as CSS variables at
-  the top: `--surface`, `--border`, `--canvas` (used for hover), `--text`,
-  `--text-dim`, `--shadow-lg`, `--radius-sm`, `--accent`, sidebar tokens, etc.).
+- **TypeScript** toolchain (`tsconfig.json` / `.app` / `.node`, strict,
+  `allowJs: true`): new layout/ui code is `.tsx`, existing app components stay
+  `.jsx`. `@/` aliases `src/` (vite.config.ts + tsconfig paths).
+- **Tailwind CSS 3.4 + shadcn/ui (Radix) + DM Sans + lucide-react**, copied from
+  `~/src/bright.blue/cloud` (see systemPatterns.md "Design system"). Tokens live
+  in `src/styles/index.css` (`:root`/`.dark` HSL blocks + `--bbct-*` vars for
+  the rendered-markdown internals, the only remaining bespoke CSS).
+  `components.json` enables `npx shadcn@latest add`.
 - **Supabase** (`@supabase/supabase-js`) for shared persistence + realtime.
-- **marked** + **dompurify** for Markdown rendering (PRDs and task notes),
-  sanitized before injection.
+- **marked** + **dompurify** for Markdown rendering (docs and task notes),
+  sanitized before injection. HTML-format docs bypass DOMPurify and render in a
+  sandboxed iframe instead (see systemPatterns.md).
 
 ## Scripts
 - `npm run dev` — Vite dev server (defaults to http://localhost:5173).
