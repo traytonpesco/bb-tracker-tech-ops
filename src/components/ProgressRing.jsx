@@ -1,12 +1,12 @@
 // Compact circular progress indicator used in the sidebar and dashboard.
-export default function ProgressRing({ value = 0, size = 26, stroke = 3, color = '#3b82f6', trackColor = 'rgba(255,255,255,0.14)', showLabel = false }) {
+export default function ProgressRing({ value = 0, size = 26, stroke = 3, color = '#3b82f6', trackColor = 'rgba(148,163,184,0.25)', showLabel = false }) {
   const radius = (size - stroke) / 2
   const circumference = 2 * Math.PI * radius
   const clamped = Math.max(0, Math.min(100, value))
   const offset = circumference - (clamped / 100) * circumference
 
   return (
-    <span className="ring" style={{ width: size, height: size }}>
+    <span className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
       <svg width={size} height={size}>
         <circle
           cx={size / 2}
@@ -30,7 +30,7 @@ export default function ProgressRing({ value = 0, size = 26, stroke = 3, color =
           style={{ transition: 'stroke-dashoffset 0.4s ease' }}
         />
       </svg>
-      {showLabel && <span className="ring-label">{clamped}</span>}
+      {showLabel && <span className="absolute text-[9px] font-semibold">{clamped}</span>}
     </span>
   )
 }

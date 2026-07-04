@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import TaskCard from './TaskCard'
+
+const renameInputClass =
+  'w-full rounded-lg border border-primary bg-white px-2 py-1 text-[13px] font-semibold text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100'
 
 // Kanban board with user-defined columns. Cards drag between columns to change
 // status; columns can be renamed, deleted, and added.
@@ -100,13 +105,17 @@ export default function Board({
   }
 
   return (
-    <div className="board">
+    <div className="flex min-h-full items-start gap-4 pb-1.5 max-lg:flex-col lg:overflow-x-auto">
       {columns.map((status) => {
         const columnTasks = tasks.filter((t) => t.status === status.id)
         return (
           <section
             key={status.id}
-            className={`column ${overColumn === status.id ? 'column-over' : ''}`}
+            className={cn(
+              'group/column flex flex-col rounded-2xl border border-transparent bg-slate-900/[0.035] p-3 pb-4 transition-colors dark:bg-white/[0.045]',
+              'max-lg:w-full lg:min-w-[280px] lg:flex-1 lg:basis-[300px]',
+              overColumn === status.id && 'border-primary/40 bg-primary/5 dark:bg-primary/10'
+            )}
             onDragOver={(e) => {
               e.preventDefault()
               e.dataTransfer.dropEffect = 'move'
@@ -117,11 +126,11 @@ export default function Board({
             }}
             onDrop={(e) => handleDrop(e, status.id)}
           >
-            <div className="column-header">
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-3 pt-1">
               {editingId === status.id ? (
                 <input
                   ref={renameRef}
-                  className="column-rename-input"
+                  className={renameInputClass}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={onRenameKey}
@@ -129,32 +138,32 @@ export default function Board({
                 />
               ) : (
                 <button
-                  className="column-title"
+                  className="-mx-1.5 -my-0.5 inline-flex items-center gap-2 rounded-md px-1.5 py-0.5 text-[13px] font-semibold hover:bg-slate-900/5 dark:hover:bg-white/10"
                   onClick={() => beginRename(status)}
                   title="Click to rename"
                 >
-                  <span className="column-dot" style={{ background: status.color }} />
+                  <span className="h-2 w-2 shrink-0 rounded-full dark:invert" style={{ background: status.color }} />
                   {status.name}
                 </button>
               )}
-              <span className="column-header-right">
-                <span className="column-count">{columnTasks.length}</span>
+              <span className="inline-flex items-center gap-1">
+                <span className="min-w-[22px] rounded-full border border-slate-200 bg-white px-1.5 py-px text-center text-xs tabular-nums text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                  {columnTasks.length}
+                </span>
                 {columns.length > 1 && editingId !== status.id && (
                   <button
-                    className="column-delete"
+                    className="flex h-5 w-5 items-center justify-center rounded text-slate-400 opacity-0 transition-opacity hover:bg-slate-900/10 hover:text-slate-700 group-hover/column:opacity-100 dark:hover:bg-white/10 dark:hover:text-slate-200"
                     onClick={() => onRemoveColumn(status.id)}
                     aria-label={`Delete ${status.name} column`}
                     title="Delete column"
                   >
-                    <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6">
-                      <path d="M3 3l6 6M9 3l-6 6" strokeLinecap="round" />
-                    </svg>
+                    <X className="h-3 w-3" aria-hidden />
                   </button>
                 )}
               </span>
             </div>
 
-            <div className="column-body">
+            <div className="flex min-h-[40px] flex-col gap-2.5">
               {columnTasks.map((task) => (
                 <TaskCard
                   key={task.id}
@@ -166,12 +175,15 @@ export default function Board({
                 />
               ))}
               {columnTasks.length === 0 && (
-                <div className="column-empty">Drop tasks here</div>
+                <div className="rounded-xl border-[1.5px] border-dashed border-slate-300 p-4 text-center text-xs text-slate-400 dark:border-slate-700 dark:text-slate-500">
+                  Drop tasks here
+                </div>
               )}
-              <button className="column-add-task" onClick={() => onAddTask(status.id)}>
-                <svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <path d="M7 2v10M2 7h10" strokeLinecap="round" />
-                </svg>
+              <button
+                className="mt-0.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 p-2 text-xs text-slate-500 transition-colors hover:border-slate-400 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:bg-slate-900 dark:hover:text-slate-100"
+                onClick={() => onAddTask(status.id)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
                 Add task
               </button>
             </div>
@@ -179,11 +191,11 @@ export default function Board({
         )
       })}
 
-      <div className="column column-adder">
+      <div className="flex flex-col justify-start rounded-2xl border-[1.5px] border-dashed border-slate-300 p-3 max-lg:w-full lg:min-w-[210px] lg:basis-[210px] dark:border-slate-700">
         {addingColumn ? (
           <input
             ref={addRef}
-            className="column-add-input"
+            className={renameInputClass}
             value={newColName}
             placeholder="Column name"
             onChange={(e) => setNewColName(e.target.value)}
@@ -191,10 +203,11 @@ export default function Board({
             onBlur={commitAddColumn}
           />
         ) : (
-          <button className="column-add-btn" onClick={() => setAddingColumn(true)}>
-            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M7 2v10M2 7h10" strokeLinecap="round" />
-            </svg>
+          <button
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl p-2.5 text-[13px] font-semibold text-slate-500 transition-colors hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100"
+            onClick={() => setAddingColumn(true)}
+          >
+            <Plus className="h-4 w-4" aria-hidden />
             Add column
           </button>
         )}
