@@ -60,15 +60,23 @@ navigation stays consistent across renders. Hook exposes
 `getDocs/addDoc/updateDoc/removeDoc/restoreDoc`. Docs surface in the sidebar
 under a collapsible **Documents** folder per initiative.
 
-## HTML docs: sandbox instead of DOMPurify
-HTML-format docs render in `<iframe srcDoc sandbox="allow-same-origin">`
-(`HtmlDocFrame` in `PrdView.jsx`, reused by `TaskDetail`). **Tradeoff:** the
-source is intentionally NOT DOMPurify-sanitized on this path — sanitizing would
-strip the `<head>/<style>` the feature exists to preserve. The sandbox (no
-`allow-scripts`) is the security boundary: scripts never execute.
-`allow-same-origin` is present only so the app can measure the document height
-for auto-sizing; it is safe **only** while `allow-scripts` stays absent — never
-add both. Markdown docs remain DOMPurify-sanitized inline HTML.
+## HTML docs: opaque-origin sandbox (scripts on, no same-origin)
+HTML-format docs render in `<iframe srcDoc sandbox="allow-scripts">`
+(`HtmlDocFrame` in `PrdView.jsx`, reused by `TaskDetail`). Uploaded docs are
+often interactive apps whose content (form fields, side cards) is built by
+their **own JavaScript**, so scripts must run — but `allow-same-origin` is
+deliberately **omitted**, so the frame is an opaque origin that cannot reach the
+tracker's DOM, cookies, or storage. **NEVER add `allow-same-origin` alongside
+`allow-scripts`** (that combo lets framed script escape the sandbox). The source
+is intentionally NOT DOMPurify-sanitized — the sandbox is the boundary, and
+sanitizing would break the doc's own scripts/CSS. Since the frame is now
+cross-origin we can't measure its content (and these docs are usually fixed
+`100vh` single screens, for which `scrollHeight` always read back the iframe's
+own height, leaving them clipped), so the iframe gets a tall fixed viewport
+(`h-[80vh]`, capped by callers e.g. the task panel's `max-h`) and scrolls
+internally instead of auto-sizing. **Note:** enabling scripts means uploaded
+HTML can run JS inside its sandbox — acceptable for this internal, semi-trusted
+tool. Markdown docs are unaffected (still DOMPurify-sanitized inline HTML).
 
 ## Boards: materialized General + ≥1-board invariant
 `projectsStore.js` treats General as a normal stored board with the legacy id

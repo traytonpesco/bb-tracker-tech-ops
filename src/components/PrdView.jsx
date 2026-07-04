@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { Download, Trash2, Upload } from 'lucide-react'
@@ -8,38 +8,25 @@ import { downloadDoc } from '../utils/format'
 marked.setOptions({ gfm: true, breaks: true })
 
 // Faithful HTML document preview. The document renders in a sandboxed iframe
-// so its own <style>/<head> apply without colliding with app CSS. The sandbox
-// (no allow-scripts) is the security boundary here — scripts never run — which
-// is why the source is NOT passed through DOMPurify (that would strip the
-// styling this view exists to preserve).
+// with `allow-scripts` but deliberately WITHOUT `allow-same-origin`: many docs
+// are interactive apps whose content (forms, cards) is built by their own JS,
+// so scripts must run — but the frame stays an opaque origin that cannot reach
+// the tracker's DOM, cookies, or storage. NEVER add `allow-same-origin`
+// alongside `allow-scripts` (that would let framed script escape the sandbox).
+// Because the frame is cross-origin we can't measure its content, and these
+// docs are typically fixed 100vh single screens anyway, so we give it a tall
+// viewport and let it scroll internally rather than trying to auto-size (the
+// old scrollHeight approach always read back the iframe's own height for such
+// layouts, leaving them clipped). DOMPurify is intentionally not applied — the
+// sandbox is the boundary and sanitizing would break the doc's own scripts/CSS.
 export function HtmlDocFrame({ html, title = 'HTML document', className }) {
-  const frameRef = useRef(null)
-  const [height, setHeight] = useState(420)
-
-  const measure = () => {
-    const frame = frameRef.current
-    try {
-      const doc = frame?.contentDocument
-      const h = Math.max(
-        doc?.documentElement?.scrollHeight || 0,
-        doc?.body?.scrollHeight || 0
-      )
-      if (h > 0) setHeight(Math.min(h + 24, 4000))
-    } catch {
-      // Cross-origin surprises: keep the fallback height with internal scroll.
-    }
-  }
-
   return (
     <iframe
-      ref={frameRef}
       srcDoc={html}
-      sandbox="allow-same-origin"
+      sandbox="allow-scripts"
       title={title}
-      onLoad={measure}
-      style={{ height }}
       className={cn(
-        'w-full rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800',
+        'w-full h-[80vh] rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800',
         className
       )}
     />
