@@ -1,10 +1,49 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { Trash2, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 marked.setOptions({ gfm: true, breaks: true })
+
+// Faithful HTML document preview. The document renders in a sandboxed iframe
+// so its own <style>/<head> apply without colliding with app CSS. The sandbox
+// (no allow-scripts) is the security boundary here — scripts never run — which
+// is why the source is NOT passed through DOMPurify (that would strip the
+// styling this view exists to preserve).
+export function HtmlDocFrame({ html, title = 'HTML document', className }) {
+  const frameRef = useRef(null)
+  const [height, setHeight] = useState(420)
+
+  const measure = () => {
+    const frame = frameRef.current
+    try {
+      const doc = frame?.contentDocument
+      const h = Math.max(
+        doc?.documentElement?.scrollHeight || 0,
+        doc?.body?.scrollHeight || 0
+      )
+      if (h > 0) setHeight(Math.min(h + 24, 4000))
+    } catch {
+      // Cross-origin surprises: keep the fallback height with internal scroll.
+    }
+  }
+
+  return (
+    <iframe
+      ref={frameRef}
+      srcDoc={html}
+      sandbox="allow-same-origin"
+      title={title}
+      onLoad={measure}
+      style={{ height }}
+      className={cn(
+        'w-full rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800',
+        className
+      )}
+    />
+  )
+}
 
 const segmentedClass =
   'inline-flex gap-0.5 rounded-full border border-slate-200/80 bg-white/80 p-1 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80'
@@ -32,10 +71,11 @@ export default function PrdView({ doc, onChange, onDelete }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Markdown renders sanitized inline; HTML renders in the sandboxed iframe.
   const rendered = useMemo(() => {
-    if (format === 'html') return DOMPurify.sanitize(html || '')
+    if (format === 'html') return ''
     return DOMPurify.sanitize(marked.parse(markdown || ''))
-  }, [format, markdown, html])
+  }, [format, markdown])
 
   const readFile = (file) => {
     if (!file) return
@@ -145,7 +185,11 @@ export default function PrdView({ doc, onChange, onDelete }) {
         </div>
       ) : (
         hasContent ? (
-          <article className="prd-preview" dangerouslySetInnerHTML={{ __html: rendered }} />
+          format === 'html' ? (
+            <HtmlDocFrame html={html} title={title.trim() || 'HTML document'} className="min-h-[420px]" />
+          ) : (
+            <article className="prd-preview" dangerouslySetInnerHTML={{ __html: rendered }} />
+          )
         ) : (
           <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-slate-300 text-slate-500 dark:border-slate-700 dark:text-slate-400">
             <p className="m-0 text-sm">No PRD yet.</p>
