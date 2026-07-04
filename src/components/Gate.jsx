@@ -35,12 +35,31 @@ export default function Gate({ children }) {
   }
 
   return (
-    <div className="gate">
-      <form className="gate-card" onSubmit={submit}>
-        <div className="gate-brand">Bright.Blue Connect</div>
-        <div className="gate-sub">Enter the access code to continue.</div>
+    <div
+      className="relative flex h-screen items-center justify-center overflow-hidden bg-slate-950 p-6"
+      style={{ fontFamily: '"DM Sans", sans-serif' }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 h-[150vw] w-[150vw] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(24,62,246,0.35) 0%, rgba(24,62,246,0.18) 30%, rgba(24,62,246,0.06) 55%, rgba(24,62,246,0) 75%)'
+        }}
+      />
+      <form
+        className="relative flex w-full max-w-[340px] flex-col gap-3.5 rounded-3xl border border-slate-800 bg-slate-950/80 p-8 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-300"
+        onSubmit={submit}
+      >
+        <div className="text-lg font-semibold tracking-tight text-slate-100">
+          bright.blue <span className="font-normal text-slate-400">Connect</span>
+        </div>
+        <div className="-mt-1.5 text-[13px] text-slate-400">Enter the access code to continue.</div>
         <input
-          className={`gate-input${error ? ' gate-input-error' : ''}`}
+          className={
+            'rounded-xl border bg-slate-900 px-3.5 py-3 text-[15px] tracking-[0.3em] text-slate-100 outline-none transition-colors placeholder:tracking-normal placeholder:text-slate-500 ' +
+            (error ? 'border-red-500' : 'border-slate-700 focus:border-primary')
+          }
           type="password"
           inputMode="numeric"
           autoFocus
@@ -52,8 +71,13 @@ export default function Gate({ children }) {
           placeholder="Access code"
           aria-label="Access code"
         />
-        {error && <div className="gate-error">Incorrect code. Please try again.</div>}
-        <button className="gate-btn" type="submit">Unlock</button>
+        {error && <div className="-mt-1.5 text-xs text-red-400">Incorrect code. Please try again.</div>}
+        <button
+          className="rounded-xl bg-primary px-3.5 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          type="submit"
+        >
+          Unlock
+        </button>
       </form>
     </div>
   )
