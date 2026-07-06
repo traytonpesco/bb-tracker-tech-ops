@@ -1,37 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+  Archive,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Folder,
+  LayoutDashboard,
+  Layers,
+  Moon,
+  Plus,
+  SquareKanban,
+  Star,
+  Sun,
+  Trash2,
+  X
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { avgProgress } from '../utils/format'
 import ProgressRing from './ProgressRing'
 
 const SECTION_ICONS = {
-  dashboard: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
-      <rect x="1" y="1" width="6" height="8" rx="1.5" />
-      <rect x="1" y="11" width="6" height="4" rx="1.5" />
-      <rect x="9" y="1" width="6" height="4" rx="1.5" />
-      <rect x="9" y="7" width="6" height="8" rx="1.5" />
-    </svg>
-  ),
-  prd: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4">
-      <path d="M4 1.5h5L12.5 5v9.5h-8.5z" strokeLinejoin="round" />
-      <path d="M9 1.5V5h3.5M6 8h4M6 10.5h4" strokeLinecap="round" />
-    </svg>
-  ),
-  kanban: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
-      <rect x="1" y="2" width="4" height="12" rx="1" />
-      <rect x="6" y="2" width="4" height="8" rx="1" />
-      <rect x="11" y="2" width="4" height="10" rx="1" />
-    </svg>
-  )
+  dashboard: <LayoutDashboard className="h-3.5 w-3.5" />,
+  prd: <FileText className="h-3.5 w-3.5" />,
+  kanban: <SquareKanban className="h-3.5 w-3.5" />
 }
 
-// Dark left navigation. Dashboard, All Initiatives, then each initiative as an
-// expandable tree (Obsidian style) revealing its dashboard, PRD, and kanbans.
+const navItemClass = (active) =>
+  cn(
+    'flex h-9 w-full items-center gap-2.5 rounded-full px-3 text-[13px] text-left transition-colors',
+    active
+      ? 'bg-primary/10 font-medium text-primary dark:bg-primary/20'
+      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+  )
+
+const addInputClass =
+  'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500'
+
+// Floating rounded navigation rail (cloud SideNav pattern). Dashboard, the
+// initiative tree (dashboard / PRDs / kanbans per initiative), Archive, and
+// the light/dark toggle. Slides in as a drawer on mobile.
 export default function Sidebar({
   tasks, initiatives, selectedInitiative, activeScreen, initiativeSection, mobileOpen, priorityId,
-  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onOpenDashboard, onAddInitiative, onCloseMobileNav,
-  trashCount = 0, onOpenTrash
+  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onDeleteDoc, onOpenDashboard, onAddInitiative, onCloseMobileNav,
+  trashCount = 0, onOpenTrash, isDark = false, onToggleDark
 }) {
   const overall = avgProgress(tasks)
   const [adding, setAdding] = useState(false)
@@ -120,52 +131,117 @@ export default function Sidebar({
   const priorityInitiative = initiatives.find((i) => i.id === priorityId) || null
   const restInitiatives = initiatives.filter((i) => i.id !== priorityId)
 
+  // Documents folders default open for the selected initiative.
+  const [docsOpen, setDocsOpen] = useState({})
+  const isDocsOpen = (id) => docsOpen[id] ?? true
+  const toggleDocs = (id) => setDocsOpen((prev) => ({ ...prev, [id]: !isDocsOpen(id) }))
+
   const renderSections = (initiative) => {
     const isSel = activeScreen === 'workspace' && selectedInitiative === initiative.id
     const prdDocs = prdsFor(initiative.id)
-    const sections = [
-      { key: 'dashboard', label: 'Dashboard', icon: SECTION_ICONS.dashboard },
-      ...prdDocs.map((d) => ({ key: d.id, label: d.title.trim() || 'Untitled PRD', icon: SECTION_ICONS.prd })),
-      ...projectsFor(initiative.id).map((p) => ({ key: p.id, label: p.name, icon: SECTION_ICONS.kanban }))
-    ]
+    const docsExpanded = isDocsOpen(initiative.id)
+    const sectionBtnClass = (active) =>
+      cn(
+        'flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left transition-colors',
+        active
+          ? 'bg-primary/10 font-medium text-primary dark:bg-primary/20'
+          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+      )
+    const addBtnClass =
+      'flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-100'
     return (
-      <div className="nav-children">
-        {sections.map((s) => (
+      <div className="ml-[22px] flex flex-col gap-px border-l border-slate-200 py-1 pl-2 dark:border-slate-800">
+        <button
+          className={sectionBtnClass(isSel && initiativeSection === 'dashboard')}
+          onClick={() => onSelectSection(initiative.id, 'dashboard')}
+        >
+          <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.dashboard}</span>
+          <span className="min-w-0 flex-1 truncate">Dashboard</span>
+        </button>
+
+        {/* Documents folder: every doc (markdown or HTML) for this initiative.
+            Items drag onto task cards to link; delete lives only here. */}
+        <button
+          className={cn(sectionBtnClass(false), 'text-slate-400 dark:text-slate-500')}
+          onClick={() => toggleDocs(initiative.id)}
+          aria-expanded={docsExpanded}
+        >
+          {docsExpanded
+            ? <FolderOpen className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+            : <Folder className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />}
+          <span className="min-w-0 flex-1 truncate font-medium">Documents</span>
+          <span className="text-[10.5px] tabular-nums">{prdDocs.length}</span>
+          <ChevronRight
+            className={cn('h-3 w-3 shrink-0 transition-transform', docsExpanded && 'rotate-90')}
+            aria-hidden
+          />
+        </button>
+        {docsExpanded && (
+          <div className="ml-3 flex flex-col gap-px border-l border-slate-200 pl-1.5 dark:border-slate-800">
+            {prdDocs.map((d) => (
+              <div key={d.id} className="group/doc relative flex items-center">
+                <button
+                  className={cn(sectionBtnClass(isSel && initiativeSection === d.id), 'pr-7')}
+                  onClick={() => onSelectSection(initiative.id, d.id)}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'link'
+                    e.dataTransfer.setData('application/x-bbct-doc', d.id)
+                  }}
+                  title="Drag onto a task card to link"
+                >
+                  <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.prd}</span>
+                  <span className="min-w-0 flex-1 truncate">{d.title.trim() || 'Untitled document'}</span>
+                </button>
+                <button
+                  className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded-full text-slate-400 opacity-0 transition-opacity hover:bg-red-600/10 hover:text-red-600 group-hover/doc:opacity-100 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                  onClick={() => onDeleteDoc(initiative.id, d.id)}
+                  aria-label={`Delete ${d.title.trim() || 'Untitled document'}`}
+                  title="Delete document"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden />
+                </button>
+              </div>
+            ))}
+            {addingPrdFor === initiative.id ? (
+              <input
+                ref={prdInputRef}
+                className={cn(addInputClass, 'my-0.5 text-xs')}
+                value={prdDraft}
+                placeholder="Document title (optional)"
+                onChange={(e) => setPrdDraft(e.target.value)}
+                onBlur={() => submitPrd(initiative.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitPrd(initiative.id)
+                  if (e.key === 'Escape') cancelPrd()
+                }}
+              />
+            ) : (
+              <button
+                className={addBtnClass}
+                onClick={() => { setPrdDraft(''); setAddingPrdFor(initiative.id) }}
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">New document</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {projectsFor(initiative.id).map((p) => (
           <button
-            key={s.key}
-            className={`nav-child ${isSel && initiativeSection === s.key ? 'active' : ''}`}
-            onClick={() => onSelectSection(initiative.id, s.key)}
+            key={p.id}
+            className={sectionBtnClass(isSel && initiativeSection === p.id)}
+            onClick={() => onSelectSection(initiative.id, p.id)}
           >
-            <span className="nav-child-icon" aria-hidden>{s.icon}</span>
-            <span className="nav-label">{s.label}</span>
+            <span className="shrink-0 opacity-80" aria-hidden>{SECTION_ICONS.kanban}</span>
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
           </button>
         ))}
-        {addingPrdFor === initiative.id ? (
-          <input
-            ref={prdInputRef}
-            className="nav-add-input nav-child-input"
-            value={prdDraft}
-            placeholder="PRD title (optional)"
-            onChange={(e) => setPrdDraft(e.target.value)}
-            onBlur={() => submitPrd(initiative.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submitPrd(initiative.id)
-              if (e.key === 'Escape') cancelPrd()
-            }}
-          />
-        ) : (
-          <button
-            className="nav-child nav-child-add"
-            onClick={() => { setPrdDraft(''); setAddingPrdFor(initiative.id) }}
-          >
-            <span className="nav-add-plus" aria-hidden>+</span>
-            <span className="nav-label">New PRD</span>
-          </button>
-        )}
         {addingKanbanFor === initiative.id ? (
           <input
             ref={kanbanInputRef}
-            className="nav-add-input nav-child-input"
+            className={cn(addInputClass, 'my-0.5 text-xs')}
             value={kanbanDraft}
             placeholder="Kanban name"
             onChange={(e) => setKanbanDraft(e.target.value)}
@@ -177,11 +253,11 @@ export default function Sidebar({
           />
         ) : (
           <button
-            className="nav-child nav-child-add"
+            className="flex h-8 w-full items-center gap-2 rounded-full px-2.5 text-xs text-left text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-100"
             onClick={() => { setKanbanDraft(''); setAddingKanbanFor(initiative.id) }}
           >
-            <span className="nav-add-plus" aria-hidden>+</span>
-            <span className="nav-label">New kanban</span>
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">New kanban</span>
           </button>
         )}
       </div>
@@ -194,19 +270,37 @@ export default function Sidebar({
     const isSel = activeScreen === 'workspace' && selectedInitiative === initiative.id
     const isOpen = expandedId === initiative.id
     return (
-      <div key={initiative.id} className="nav-group">
-        <div className={`nav-parent ${isSel ? 'selected' : ''} ${pinned ? 'nav-priority' : ''}`}>
+      <div key={initiative.id} className="flex flex-col">
+        <div
+          className={cn(
+            'flex items-center rounded-full transition-colors',
+            isSel
+              ? 'bg-primary/10 dark:bg-primary/20'
+              : 'hover:bg-slate-100 dark:hover:bg-slate-800',
+            pinned && 'mb-1 bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/25'
+          )}
+        >
           <button
-            className={`nav-caret ${isOpen ? 'open' : ''}`}
+            className={cn(
+              'flex h-9 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-slate-900 dark:hover:text-slate-100',
+              pinned && 'text-emerald-600 dark:text-emerald-400'
+            )}
             onClick={() => toggleExpand(initiative.id)}
             aria-label={isOpen ? 'Collapse' : 'Expand'}
           >
-            <svg viewBox="0 0 12 12" width="10" height="10" fill="currentColor">
-              <path d="M4 2l4 4-4 4z" />
-            </svg>
+            <ChevronRight
+              className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-90')}
+              aria-hidden
+            />
           </button>
           <button
-            className="nav-parent-label"
+            className={cn(
+              'flex h-9 min-w-0 flex-1 items-center gap-2 pr-2.5 text-[13px] text-left',
+              isSel
+                ? 'font-medium text-primary'
+                : 'text-slate-600 dark:text-slate-400',
+              pinned && 'font-medium text-emerald-700 dark:text-emerald-300'
+            )}
             onClick={() => {
               if (expandedId === initiative.id) {
                 setExpandedId(null)
@@ -217,16 +311,18 @@ export default function Sidebar({
             }}
           >
             {pinned ? (
-              <span className="nav-priority-star" aria-hidden>
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
-                  <path d="M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.9 4.2 13.4l.7-4.3-3.1-3 4.3-.6z" />
-                </svg>
-              </span>
+              <Star className="h-3.5 w-3.5 shrink-0 fill-current text-emerald-500" aria-hidden />
             ) : (
-              <span className="nav-dot" />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-600" />
             )}
-            <span className="nav-label">{initiative.name}</span>
-            <ProgressRing value={progress} size={22} stroke={3} color={initiative.color} />
+            <span className="min-w-0 flex-1 truncate">{initiative.name}</span>
+            <ProgressRing
+              value={progress}
+              size={22}
+              stroke={3}
+              color={initiative.color}
+              trackColor={isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.1)'}
+            />
           </button>
         </div>
         {isOpen && renderSections(initiative)}
@@ -235,57 +331,71 @@ export default function Sidebar({
   }
 
   return (
-    <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
-      <div className="sidebar-progress">
-        <div className="sidebar-progress-row">
-          <span className="sidebar-progress-label">Overall progress</span>
-          <span className="sidebar-progress-value">{overall}%</span>
-          <button className="sidebar-close" onClick={onCloseMobileNav} aria-label="Close navigation">
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-            </svg>
+    <aside
+      className={cn(
+        'fixed z-40 flex flex-col border shadow-lg backdrop-blur-xl',
+        'border-slate-200/80 bg-white/95 shadow-slate-200/40 dark:border-slate-800/80 dark:bg-slate-950/85 dark:shadow-black/30',
+        'inset-y-0 left-0 w-[280px] max-w-[84vw] transition-transform duration-300 ease-out',
+        'md:inset-y-4 md:left-4 md:w-[248px] md:max-w-none md:translate-x-0 md:rounded-[28px]',
+        mobileOpen ? 'translate-x-0' : '-translate-x-full'
+      )}
+      aria-label="Main navigation"
+    >
+      <div className="shrink-0 px-4 pb-3 pt-5">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            bright.blue <span className="font-normal text-slate-400">Connect</span>
+          </span>
+          <button
+            className="ml-auto flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-900 md:hidden dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            onClick={onCloseMobileNav}
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="sidebar-progress-bar">
-          <div className="sidebar-progress-fill" style={{ width: `${overall}%` }} />
+        <div className="mb-1.5 flex items-baseline justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+            Overall progress
+          </span>
+          <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">{overall}%</span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+          <div
+            className="h-full rounded-full bg-slate-700 transition-[width] duration-500 dark:bg-slate-300"
+            style={{ width: `${overall}%` }}
+          />
         </div>
       </div>
 
-      <nav className="sidebar-nav">
-        <button
-          className={`nav-item nav-dashboard ${activeScreen === 'dashboard' ? 'active' : ''}`}
-          onClick={onOpenDashboard}
-        >
-          <span className="nav-icon" aria-hidden>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor">
-              <rect x="1" y="1" width="6" height="8" rx="1.5" />
-              <rect x="1" y="11" width="6" height="4" rx="1.5" />
-              <rect x="9" y="1" width="6" height="4" rx="1.5" />
-              <rect x="9" y="7" width="6" height="8" rx="1.5" />
-            </svg>
-          </span>
-          <span className="nav-label">Dashboard</span>
+      <nav className="hide-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+        <button className={navItemClass(activeScreen === 'dashboard')} onClick={onOpenDashboard}>
+          <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">Dashboard</span>
         </button>
 
-        <div className="nav-section-label">Initiatives</div>
+        <div className="px-3 pb-1.5 pt-4 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          Initiatives
+        </div>
 
         {priorityInitiative && renderInitiative(priorityInitiative, true)}
 
         <button
-          className={`nav-item ${activeScreen === 'workspace' && selectedInitiative === 'all' ? 'active' : ''}`}
+          className={navItemClass(activeScreen === 'workspace' && selectedInitiative === 'all')}
           onClick={() => onSelectInitiative('all')}
         >
-          <span className="nav-label">All Initiatives</span>
-          <span className="nav-meta">{overall}%</span>
+          <Layers className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">All Initiatives</span>
+          <span className="text-[11px] tabular-nums text-slate-400">{overall}%</span>
         </button>
 
         {restInitiatives.map((initiative) => renderInitiative(initiative))}
 
         {adding ? (
-          <div className="nav-add-form">
+          <div className="px-1.5 py-1">
             <input
               ref={addInputRef}
-              className="nav-add-input"
+              className={addInputClass}
               value={draft}
               placeholder="Initiative name"
               onChange={(e) => setDraft(e.target.value)}
@@ -297,22 +407,33 @@ export default function Sidebar({
             />
           </div>
         ) : (
-          <button className="nav-add" onClick={() => setAdding(true)}>
-            <span className="nav-add-plus" aria-hidden>+</span>
-            <span className="nav-label">Add initiative</span>
+          <button
+            className="flex h-9 w-full items-center gap-2.5 rounded-full px-3 text-[13px] text-left text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            onClick={() => setAdding(true)}
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">Add initiative</span>
           </button>
         )}
       </nav>
 
-      <div className="sidebar-footer">
-        <button className="nav-trash" onClick={onOpenTrash}>
-          <span className="nav-icon" aria-hidden>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M3 4h10M6.5 4V2.5h3V4M4.5 4l.5 9.5h6l.5-9.5M6.5 6.5v5M9.5 6.5v5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className="nav-label">Archive</span>
-          {trashCount > 0 && <span className="nav-trash-count">{trashCount}</span>}
+      <div className="shrink-0 border-t border-slate-200/80 px-2 pb-3 pt-2 dark:border-slate-800/60">
+        <button className={navItemClass(false)} onClick={onOpenTrash}>
+          <Archive className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">Archive</span>
+          {trashCount > 0 && (
+            <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-slate-200 px-1.5 text-[11px] font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {trashCount}
+            </span>
+          )}
+        </button>
+        <button
+          className={navItemClass(false)}
+          onClick={onToggleDark}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {isDark ? <Sun className="h-4 w-4 shrink-0" aria-hidden /> : <Moon className="h-4 w-4 shrink-0" aria-hidden />}
+          <span className="min-w-0 flex-1 truncate">{isDark ? 'Light mode' : 'Dark mode'}</span>
         </button>
       </div>
     </aside>

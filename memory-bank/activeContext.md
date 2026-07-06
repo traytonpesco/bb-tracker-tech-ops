@@ -1,54 +1,61 @@
 # Active Context
 
-_Last updated: 2026-07-02 — end of a feature session. App is ready for real use._
+_Last updated: 2026-07-03 — end of the "Updates 1–4" refactor session
+(`memory-bank/plan_updates_1-4.md` executed in full)._
 
 ## Current focus
-The app is now feature-complete for day-to-day use. The user is about to start
-actively using it. No open tasks.
+The four planned updates are implemented, verified end-to-end (Playwright against
+the dev server), and committed in reviewable steps on `ui_test_will`. No open
+tasks from the plan. Items 5–7 of `rough_updates.md` remain future work.
 
 ## Recent changes (this session)
-1. **Custom dropdown options** — Assignee, View, Stage, Team dropdowns gained a
-   "+" (`AddableSelect`) to add new options inline. Backed by new
-   `src/data/optionsStore.js` (`useOptions`), which merges built-ins with custom
-   additions and mirrors `stageMeta`/`viewName` at module scope.
-2. **Removed default seed assignees** — `PEOPLE` in `constants.js` is now empty;
-   the assignee list starts blank and grows via the "+".
-3. **Assignee filtering** — `FilterBar` filters by assignee (avatar chips) in
-   addition to tags; `clearFilters` resets both.
-4. **Initiative deletion** — trash icon in `InitiativeHeader`; custom initiatives
-   removed from the list, built-ins hidden via a `removed` set.
-5. **Calendar view** — `CalendarView.jsx` shows tasks on a monthly grid by start/
-   due date; added to the top-bar view switcher.
-6. **Multiple PRDs per initiative** — `prdStore.js` refactored to an array of docs
-   (id/title/markdown/html/format) with legacy migration (`prd-legacy`). PrdView
-   gained a title field + delete; Sidebar lists all PRDs + "New PRD".
-7. **Task Markdown notes** — `notes` field on tasks + `MarkdownNotes` editor
-   (Write/Preview) in `TaskDetail`.
-8. **Mobile sidebar fix** — selecting an initiative no longer collapses the mobile
-   drawer; only sub-sections and "All Initiatives" close it.
-9. **Delete safeguards** — confirm on PRD/kanban delete; typing the initiative
-   name required to delete an initiative.
-10. **Archive (recycle bin)** — `trashStore.js` + `TrashPanel.jsx`. Deletions of
-    initiatives (with nested tasks/PRDs/kanbans), PRDs, kanbans, and tasks are
-    snapshotted and can be Restored or Deleted forever. Entry point: sidebar
-    footer "Archive" button (with count badge). Sync pill nudged above it.
-11. **Top-priority persistence fix** — the shared DB column is NOT NULL, so
-    clearing priority by writing `null` was silently rejected and reverted on
-    refresh. Now "no priority" is stored as `''`.
+1. **Design system (Update 1)** — the app now builds on Tailwind 3.4 + shadcn/ui
+   (Radix) + DM Sans + lucide-react, copied from `~/src/bright.blue/cloud`.
+   Brand primary `hsl(230 93% 53%)`, `--radius: 0.75rem`, dark mode via `.dark`
+   with cloud's radial mesh background and a light/dark toggle in the sidebar
+   (device preference in `localStorage` `bbct.theme.v1`). Every component was
+   restyled surface by surface (shell → sidebar → headers → board → task detail
+   → dashboards → list/calendar/PRD → modals/gate); `src/styles/index.css`
+   shrank from ~2000 bespoke lines to the token stack + rendered-markdown
+   internals. Data-viz stays greyscale (with `dark:invert` on greyscale markers
+   so the darker-is-more scale still reads in dark mode); initiative colors kept.
+   TypeScript toolchain added (`allowJs`), new layout/ui files are `.tsx`,
+   existing app components remain `.jsx` per the locked decision.
+2. **Faithful HTML docs (Update 2)** — HTML-format docs preview in a sandboxed
+   iframe (`HtmlDocFrame` in `PrdView.jsx`); markdown stays sanitized inline.
+3. **General is a real board (Update 3)** — General materializes from
+   `projectsStore` with its legacy `${init}::general` id, is renamable and
+   deletable, with a ≥1-board invariant and tombstone semantics (see
+   `systemPatterns.md`).
+4. **Documents folder + reference linking (Update 4)** — collapsible Documents
+   node per initiative in the sidebar; `task.linkedDocId` references (never
+   copies); attach from the task panel (pick/upload/external URL) or drag a doc
+   onto a card (`application/x-bbct-doc` mime); Preview/Open/Download/Unlink in
+   `TaskDetail`; delete only from Documents, which archives the doc and
+   auto-unlinks every task; `downloadDoc` helper in `utils/format.js`.
+5. **UX fixes en route** — single confirm on kanban delete (was double);
+   sync pill moved bottom-right; paperclip indicator on linked cards.
 
-## One-off data recovery
-"Local Services" (custom initiative `custom-mr3k72ag`) had been accidentally
-deleted before the Archive existed. Recovered manually by re-adding it to
-`customInitiatives.v1` in Supabase (its surviving PRD reconnected automatically).
-Its tasks had been hard-deleted and were not recoverable. The Archive now
-prevents this class of loss going forward.
+## Verification notes
+- `npm run build` + `tsc` clean. Playwright E2E passes: theme toggle, mobile
+  drawer, HTML-doc iframe (styles apply, scripts blocked), General
+  rename/delete/restore/invariant/persistence, attach/drag-link/auto-unlink/
+  download, and status-drag regression.
+- Supabase sync could **not** be exercised locally (no `.env` with real keys in
+  this checkout — the pill shows "Local only"). All persistence still flows
+  through `useSharedState`, so sync should work unchanged, but verify the
+  "Synced" pill + hard-refresh survival against real Supabase data before
+  merging (the projects-store migration especially).
 
 ## Active decisions / conventions
-- Never write `null` to a shared key (NOT NULL constraint). Use a sentinel.
+- Never write `null` to a shared key (NOT NULL constraint). Use a sentinel
+  (`''` for "no linked doc", hidden-row tombstones for deleted General boards).
 - Restore uses original ids so nested data reconnects.
-- `--canvas` is the hover background token (there is no `--hover`).
+- Legacy `--canvas`/`--surface` tokens are gone; use Tailwind token classes
+  (`bg-background`, `border-border`, `text-primary`, slate scales with `dark:`).
 
 ## Next steps
-- None required. If revisiting: consider migrating remaining `window.confirm/prompt`
-  guards to in-app modals for nicer UX, and consider auto-expiring old Archive
-  entries.
+- Verify against real Supabase data (see above), then merge.
+- Rough-updates items 5–7 (out of scope this session).
+- Optional polish: in-app modals instead of `window.confirm/prompt`;
+  standardize the middle-tier label ("kanban" → "Board").

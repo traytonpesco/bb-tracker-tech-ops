@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
+import { Bookmark, Tag, User, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import Avatar from './Avatar'
+
+const chipClass = (active) =>
+  cn(
+    'rounded-full border px-3 py-1 text-xs transition-colors',
+    active
+      ? 'border-primary bg-primary text-primary-foreground'
+      : 'border-slate-300 bg-white/70 text-slate-600 hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-100'
+  )
+
+const labelClass =
+  'mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500'
 
 // Filter bar: narrow the workspace by tag and by assignee, and save the current
 // tag selection as a reusable named filter.
@@ -55,39 +68,32 @@ export default function FilterBar({
     f.tags.length === activeTags.length && f.tags.every((t) => activeTags.includes(t))
 
   return (
-    <div className="filter-bar">
-      <div className="filter-group">
-        <span className="filter-label">
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M2 3h12l-4.5 5.5V13L6.5 11V8.5L2 3z" strokeLinejoin="round" />
-          </svg>
+    <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pb-3 pt-1 md:px-8">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={labelClass}>
+          <Tag className="h-3 w-3" aria-hidden />
           Tags
         </span>
         {availableTags.map((tag) => (
-          <button
-            key={tag}
-            className={`filter-chip ${activeTags.includes(tag) ? 'filter-chip-active' : ''}`}
-            onClick={() => onToggleTag(tag)}
-          >
+          <button key={tag} className={chipClass(activeTags.includes(tag))} onClick={() => onToggleTag(tag)}>
             {tag}
           </button>
         ))}
-        {availableTags.length === 0 && <span className="filter-empty">No tags in this view</span>}
+        {availableTags.length === 0 && (
+          <span className="text-xs text-slate-400 dark:text-slate-500">No tags in this view</span>
+        )}
       </div>
 
       {availablePeople.length > 0 && (
-        <div className="filter-group">
-          <span className="filter-label">
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
-              <circle cx="8" cy="5" r="2.6" />
-              <path d="M3 13c0-2.5 2.2-4 5-4s5 1.5 5 4" strokeLinecap="round" />
-            </svg>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={labelClass}>
+            <User className="h-3 w-3" aria-hidden />
             Assignee
           </span>
           {availablePeople.map((name) => (
             <button
               key={name}
-              className={`filter-chip filter-chip-person ${activePeople.includes(name) ? 'filter-chip-active' : ''}`}
+              className={cn(chipClass(activePeople.includes(name)), 'inline-flex items-center gap-1.5 py-0.5 pl-1')}
               onClick={() => onTogglePerson(name)}
             >
               <Avatar name={name} size={18} />
@@ -97,36 +103,54 @@ export default function FilterBar({
         </div>
       )}
 
-      <div className="filter-group filter-group-right">
+      <div className="flex flex-wrap items-center gap-1.5">
         {savedFilters.map((f) => (
-          <span key={f.id} className={`saved-filter ${isSavedActive(f) ? 'saved-filter-active' : ''}`}>
-            <button className="saved-filter-apply" onClick={() => onApplySaved(f)} title={f.tags.join(', ')}>
-              <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M4 2h8v12l-4-3-4 3V2z" strokeLinejoin="round" />
-              </svg>
+          <span
+            key={f.id}
+            className={cn(
+              'inline-flex items-center overflow-hidden rounded-full border bg-white/70 dark:bg-slate-900/70',
+              isSavedActive(f)
+                ? 'border-primary ring-1 ring-inset ring-primary'
+                : 'border-slate-300 dark:border-slate-700'
+            )}
+          >
+            <button
+              className={cn(
+                'inline-flex items-center gap-1.5 py-1 pl-2.5 pr-1 text-xs',
+                isSavedActive(f)
+                  ? 'font-semibold text-primary'
+                  : 'text-slate-600 dark:text-slate-400'
+              )}
+              onClick={() => onApplySaved(f)}
+              title={f.tags.join(', ')}
+            >
+              <Bookmark className="h-3 w-3" aria-hidden />
               {f.name}
             </button>
             <button
-              className="saved-filter-x"
+              className="inline-flex items-center py-1 pl-1 pr-2 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               onClick={() => onRemoveSaved(f.id)}
               aria-label={`Delete filter ${f.name}`}
             >
-              <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M3 3l6 6M9 3l-6 6" strokeLinecap="round" />
-              </svg>
+              <X className="h-3 w-3" aria-hidden />
             </button>
           </span>
         ))}
 
         {hasActive && (
-          <button className="filter-clear" onClick={onClear}>Clear</button>
+          <button
+            className="px-1.5 py-1 text-xs text-slate-400 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100"
+            onClick={onClear}
+          >
+            Clear
+          </button>
         )}
 
         {activeTags.length > 0 && (
           saving ? (
             <input
               ref={inputRef}
-              className="filter-save-input"
+              className="w-[130px] rounded-full border border-primary bg-white px-3 py-1 text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100"
               value={draft}
               placeholder="Filter name"
               onChange={(e) => setDraft(e.target.value)}
@@ -137,7 +161,12 @@ export default function FilterBar({
               }}
             />
           ) : (
-            <button className="filter-save" onClick={beginSave}>Save filter</button>
+            <button
+              className="rounded-full border border-slate-300 bg-slate-900/5 px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:bg-white/10 dark:text-slate-300 dark:hover:border-slate-500"
+              onClick={beginSave}
+            >
+              Save filter
+            </button>
           )
         )}
       </div>

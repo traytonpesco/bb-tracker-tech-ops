@@ -1,26 +1,27 @@
+import { CircleDot, FileText, SquareCheckBig, SquareKanban, Trash2, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
 const TYPE_META = {
-  initiative: { label: 'Initiative', icon: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><circle cx="8" cy="8" r="6" /></svg>
-  ) },
-  prd: { label: 'PRD', icon: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4">
-      <path d="M4 1.5h5L12.5 5v9.5h-8.5z" strokeLinejoin="round" />
-      <path d="M9 1.5V5h3.5M6 8h4M6 10.5h4" strokeLinecap="round" />
-    </svg>
-  ) },
-  kanban: { label: 'Kanban', icon: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
-      <rect x="1" y="2" width="4" height="12" rx="1" />
-      <rect x="6" y="2" width="4" height="8" rx="1" />
-      <rect x="11" y="2" width="4" height="10" rx="1" />
-    </svg>
-  ) },
-  task: { label: 'Task', icon: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5">
-      <rect x="2" y="2.5" width="12" height="11" rx="2" />
-      <path d="M5 8l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  ) }
+  initiative: {
+    label: 'Initiative',
+    icon: <CircleDot className="h-4 w-4" aria-hidden />,
+    iconClass: 'bg-blue-600/10 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400'
+  },
+  prd: {
+    label: 'PRD',
+    icon: <FileText className="h-4 w-4" aria-hidden />,
+    iconClass: 'bg-yellow-600/10 text-yellow-700 dark:bg-yellow-500/15 dark:text-yellow-400'
+  },
+  kanban: {
+    label: 'Kanban',
+    icon: <SquareKanban className="h-4 w-4" aria-hidden />,
+    iconClass: 'bg-violet-600/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400'
+  },
+  task: {
+    label: 'Task',
+    icon: <SquareCheckBig className="h-4 w-4" aria-hidden />,
+    iconClass: 'bg-green-600/10 text-green-600 dark:bg-green-500/15 dark:text-green-400'
+  }
 }
 
 function timeAgo(iso) {
@@ -54,43 +55,72 @@ function describe(entry) {
 // to restore an item (rebuilding it and any nested data) or purge it for good.
 export default function TrashPanel({ items, onRestore, onPurge, onClose }) {
   return (
-    <div className="trash-overlay" onClick={onClose}>
-      <div className="trash-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Archive">
-        <div className="trash-head">
-          <h2 className="trash-title">Archive</h2>
-          <button className="trash-close" onClick={onClose} aria-label="Close">
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-            </svg>
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-6 animate-in fade-in duration-200 max-md:items-end max-md:p-0"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[80vh] w-full max-w-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl max-md:max-h-[88vh] max-md:max-w-full max-md:rounded-b-none dark:border-slate-800 dark:bg-slate-950"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Archive"
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <h2 className="m-0 text-base font-bold tracking-tight">Archive</h2>
+          <button
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
 
         {items.length === 0 ? (
-          <div className="trash-empty">
-            <p>Nothing here.</p>
-            <p className="trash-empty-sub">Deleted initiatives, PRDs, kanbans and tasks show up here so you can recover them.</p>
+          <div className="px-6 py-11 text-center text-slate-400 dark:text-slate-500">
+            <p className="m-0 mb-1.5 text-sm">Nothing here.</p>
+            <p className="m-0 text-xs opacity-80">
+              Deleted initiatives, PRDs, kanbans and tasks show up here so you can recover them.
+            </p>
           </div>
         ) : (
-          <ul className="trash-list">
+          <ul className="m-0 list-none overflow-y-auto p-2">
             {items.map((entry) => {
               const meta = TYPE_META[entry.type] || TYPE_META.task
               return (
-                <li key={entry.id} className="trash-item">
-                  <span className={`trash-icon trash-icon-${entry.type}`} aria-hidden>{meta.icon}</span>
-                  <div className="trash-info">
-                    <div className="trash-item-top">
-                      <span className="trash-type">{meta.label}</span>
-                      <span className="trash-time">{timeAgo(entry.deletedAt)}</span>
+                <li
+                  key={entry.id}
+                  className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-slate-900/[0.03] dark:hover:bg-white/5"
+                >
+                  <span
+                    className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', meta.iconClass)}
+                    aria-hidden
+                  >
+                    {meta.icon}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10.5px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        {meta.label}
+                      </span>
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500">{timeAgo(entry.deletedAt)}</span>
                     </div>
-                    <div className="trash-name">{entry.label}</div>
-                    <div className="trash-desc">{describe(entry)}</div>
+                    <div className="truncate text-sm font-semibold">{entry.label}</div>
+                    <div className="truncate text-xs text-slate-400 dark:text-slate-500">{describe(entry)}</div>
                   </div>
-                  <div className="trash-actions">
-                    <button className="trash-restore" onClick={() => onRestore(entry)}>Restore</button>
-                    <button className="trash-purge" onClick={() => onPurge(entry)} aria-label="Delete forever">
-                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path d="M3 4h10M6.5 4V2.5h3V4M4.5 4l.5 9.5h6l.5-9.5M6.5 6.5v5M9.5 6.5v5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
+                  <div className="flex shrink-0 items-center gap-1.5 max-md:flex-col">
+                    <button
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500 dark:hover:bg-slate-800"
+                      onClick={() => onRestore(entry)}
+                    >
+                      Restore
+                    </button>
+                    <button
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-600/10 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                      onClick={() => onPurge(entry)}
+                      aria-label="Delete forever"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
                     </button>
                   </div>
                 </li>

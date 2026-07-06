@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Menu } from 'lucide-react'
+import { Shell } from '@/components/layout/Shell'
 import { bootRemote } from './data/remote'
 import { INITIATIVES } from './data/constants'
 import { useTasks, createBlankTask } from './data/store'
@@ -23,7 +25,6 @@ import PrdView from './components/PrdView'
 import KanbanToolbar from './components/KanbanToolbar'
 import SyncStatus from './components/SyncStatus'
 import TrashPanel from './components/TrashPanel'
-import Paywall from './components/Paywall'
 
 export default function App() {
   // Connect to the shared database (no-op when no credentials are set).
@@ -45,9 +46,17 @@ export default function App() {
   const [isNewDraft, setIsNewDraft] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
-  const [showPaywall, setShowPaywall] = useState(true) // joke paywall, once per load
   const [activeTags, setActiveTags] = useState([])
   const [activePeople, setActivePeople] = useState([])
+
+  // Light/dark theme (device preference, mirrors cloud's toggle).
+  const [isDark, setIsDark] = useState(() => {
+    try { return localStorage.getItem('bbct.theme.v1') === 'dark' } catch { return false }
+  })
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark)
+    try { localStorage.setItem('bbct.theme.v1', isDark ? 'dark' : 'light') } catch { /* device pref only */ }
+  }, [isDark])
 
   const isAll = selectedInitiative === 'all'
   const isInitiative = screen === 'workspace' && !isAll
@@ -108,7 +117,7 @@ export default function App() {
     const initiativeId = isAll ? undefined : selectedInitiative
     const projectId = sectionProject
       ? sectionProject.id
-      : (initiativeId ? defaultProjectId(initiativeId) : null)
+      : (initiativeId ? (projects[0]?.id ?? defaultProjectId(initiativeId)) : null)
     const blank = createBlankTask(initiativeId, projectId)
     blank.status = typeof statusId === 'string' ? statusId : (columns[0]?.id ?? blank.status)
     upsertTask(blank)
@@ -217,7 +226,7 @@ export default function App() {
         wasPriority: priorityId === id,
         tasks: scoped,
         prds: getPrdDocs(id),
-        projects: projectsFor(id).filter((p) => !p.isDefault)
+        projects: projectsFor(id)
       }
     })
     scoped.forEach((t) => deleteTask(t.id))
@@ -240,19 +249,56 @@ export default function App() {
     if (id) selectSection(initiativeId, id)
   }
 
-  const handleDeletePrd = (docId) => {
-    if (!window.confirm('Delete this PRD? You can restore it from the Archive.')) return
-    const doc = getPrdDocs(selectedInitiative).find((d) => d.id === docId)
+  // Documents are deleted only from the Documents folder / document view;
+  // tasks can merely unlink. Deleting archives the doc and sweeps every
+  // task's linkedDocId so no task points at a missing document.
+  const handleDeletePrd = (initiativeId, docId) => {
+    if (!window.confirm('Delete this document? Linked tasks keep their other data; the link is removed. You can restore the document from the Archive.')) return
+    const doc = getPrdDocs(initiativeId).find((d) => d.id === docId)
     if (doc) {
       addToTrash({
         type: 'prd',
-        label: doc.title?.trim() || 'Untitled PRD',
-        context: nameOf(selectedInitiative),
-        payload: { initiativeId: selectedInitiative, doc }
+        label: doc.title?.trim() || 'Untitled document',
+        context: nameOf(initiativeId),
+        payload: { initiativeId, doc }
       })
     }
-    removePrdDoc(selectedInitiative, docId)
-    setInitiativeSection('dashboard')
+    removePrdDoc(initiativeId, docId)
+    // Auto-unlink everywhere.
+    tasks
+      .filter((t) => t.linkedDocId === docId)
+      .forEach((t) => updateTask(t.id, { linkedDocId: '' }))
+    if (selectedInitiative === initiativeId && initiativeSection === docId) {
+      setInitiativeSection('dashboard')
+    }
+  }
+
+  // Link a sidebar document dragged onto a task card. References resolve
+  // within the task's own initiative — cross-initiative links are rejected.
+  const handleLinkDoc = (taskId, docId) => {
+    const task = tasks.find((t) => t.id === taskId)
+    if (!task) return
+    const doc = getPrdDocs(task.initiative).find((d) => d.id === docId)
+    if (!doc) {
+      window.alert('Documents can only be linked to tasks in the same initiative.')
+      return
+    }
+    updateTask(taskId, { linkedDocId: docId })
+  }
+
+  // Create a document from the task panel (upload). It lands in the
+  // initiative's Documents folder and the caller links it to the task.
+  const handleCreateDoc = (initiativeId, title, patch) => {
+    const id = addPrdDoc(initiativeId, title)
+    if (id && patch) updatePrdDoc(initiativeId, id, patch)
+    return id
+  }
+
+  // Jump from a task's linked-doc row to the document itself.
+  const openDoc = (initiativeId, docId) => {
+    selectSection(initiativeId, docId)
+    setActiveTaskId(null)
+    setIsNewDraft(false)
   }
 
   const currentSectionLabel =
@@ -261,8 +307,14 @@ export default function App() {
         : (projects.find((p) => p.id === initiativeSection)?.name ?? 'Dashboard')
 
   const handleDeleteKanban = (projectId) => {
-    if (!window.confirm('Delete this kanban? Its tasks move to the default board. You can restore it from the Archive.')) return
-    const project = projectsFor(selectedInitiative).find((p) => p.id === projectId)
+    const boards = projectsFor(selectedInitiative)
+    // Invariant: every initiative keeps at least one board.
+    if (boards.length <= 1) {
+      window.alert('This is the only board in the initiative, so it cannot be deleted. Create another board first.')
+      return
+    }
+    if (!window.confirm('Delete this kanban? Its tasks move to the first remaining board. You can restore it from the Archive.')) return
+    const project = boards.find((p) => p.id === projectId)
     const affected = tasks.filter((t) => t.initiative === selectedInitiative && resolveProjectId(t) === projectId)
     if (project) {
       addToTrash({
@@ -275,7 +327,7 @@ export default function App() {
         }
       })
     }
-    const fallback = defaultProjectId(selectedInitiative)
+    const fallback = boards.find((p) => p.id !== projectId)?.id
     affected.forEach((t) => updateTask(t.id, { project: fallback }))
     removeProject(projectId)
     setInitiativeSection('dashboard')
@@ -327,11 +379,11 @@ export default function App() {
     }
     if (currentPrd) {
       return (
-        <div className="main-body">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
           <PrdView
             doc={currentPrd}
             onChange={(patch) => updatePrdDoc(selectedInitiative, currentPrd.id, patch)}
-            onDelete={() => handleDeletePrd(currentPrd.id)}
+            onDelete={() => handleDeletePrd(selectedInitiative, currentPrd.id)}
           />
         </div>
       )
@@ -339,8 +391,13 @@ export default function App() {
     // A kanban section.
     return (
       <>
-        {sectionProject && !sectionProject.isDefault && (
-          <KanbanToolbar project={sectionProject} onRename={renameProject} onDelete={handleDeleteKanban} />
+        {sectionProject && (
+          <KanbanToolbar
+            project={sectionProject}
+            onRename={renameProject}
+            onDelete={handleDeleteKanban}
+            canDelete={projects.length > 1}
+          />
         )}
         <FilterBar
           availableTags={availableTags}
@@ -355,7 +412,7 @@ export default function App() {
           onSaveFilter={(name) => addFilter(name, activeTags)}
           onRemoveSaved={removeFilter}
         />
-        <div className="main-body">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
           <Board
             columns={columns}
             tasks={visibleTasks}
@@ -365,6 +422,7 @@ export default function App() {
             onRenameColumn={renameColumn}
             onAddColumn={addColumn}
             onRemoveColumn={handleRemoveColumn}
+            onLinkDoc={handleLinkDoc}
           />
         </div>
       </>
@@ -372,7 +430,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <Shell isDark={isDark}>
       <Sidebar
         tasks={tasks}
         initiatives={initiatives}
@@ -387,29 +445,35 @@ export default function App() {
         onSelectSection={selectSection}
         onAddKanban={handleAddKanban}
         onAddPrd={handleAddPrd}
+        onDeleteDoc={handleDeletePrd}
         onOpenDashboard={openDashboard}
         onAddInitiative={handleAddInitiative}
         onCloseMobileNav={() => setMobileNavOpen(false)}
         trashCount={trashItems.length}
         onOpenTrash={() => setTrashOpen(true)}
+        isDark={isDark}
+        onToggleDark={() => setIsDark((v) => !v)}
       />
 
       {mobileNavOpen && (
-        <div className="mobile-nav-scrim" onClick={() => setMobileNavOpen(false)} />
+        <div
+          className="fixed inset-0 z-[35] bg-black/45 backdrop-blur-[1px] md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
       )}
 
-      <main className="main">
-        <div className="mobile-topbar">
+      <main className="relative flex h-screen min-h-0 flex-col overflow-hidden md:pl-[280px]">
+        <div className="flex shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-3.5 py-2.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/80">
           <button
-            className="hamburger"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 active:bg-slate-100 dark:text-slate-300 dark:active:bg-slate-800"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Open navigation"
           >
-            <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M3 6h14M3 10h14M3 14h14" strokeLinecap="round" />
-            </svg>
+            <Menu className="h-5 w-5" aria-hidden />
           </button>
-          <span className="mobile-brand">Bright.Blue Connect</span>
+          <span className="text-sm font-semibold tracking-tight">
+            bright.blue <span className="font-normal text-slate-400">Connect</span>
+          </span>
         </div>
 
         {screen === 'dashboard' ? (
@@ -459,7 +523,7 @@ export default function App() {
               onSaveFilter={(name) => addFilter(name, activeTags)}
               onRemoveSaved={removeFilter}
             />
-            <div className="main-body">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
               {view === 'board' ? (
                 <Board
                   columns={columns}
@@ -470,6 +534,7 @@ export default function App() {
                   onRenameColumn={renameColumn}
                   onAddColumn={addColumn}
                   onRemoveColumn={handleRemoveColumn}
+                  onLinkDoc={handleLinkDoc}
                 />
               ) : view === 'calendar' ? (
                 <CalendarView
@@ -500,6 +565,9 @@ export default function App() {
           columns={columns}
           allTags={allTags}
           projectsFor={projectsFor}
+          docsFor={getPrdDocs}
+          onOpenDoc={openDoc}
+          onCreateDoc={handleCreateDoc}
           onChange={(patch) => updateTask(activeTask.id, patch)}
           onClose={closeDetail}
           onDelete={handleDelete}
@@ -514,8 +582,6 @@ export default function App() {
           onClose={() => setTrashOpen(false)}
         />
       )}
-
-      {showPaywall && <Paywall onClose={() => setShowPaywall(false)} />}
-    </div>
+    </Shell>
   )
 }
