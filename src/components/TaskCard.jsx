@@ -57,13 +57,13 @@ export default function TaskCard({ task, onOpen, onDragStart, onDragEnd, draggin
     >
       <div className="mb-2 flex items-center justify-between">
         <span
-          className="rounded-md px-2 py-0.5 text-[11px] font-semibold dark:invert"
+          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
           style={{ color: stage.color, background: `${stage.color}1a` }}
         >
           {stage.name}
         </span>
         <span
-          className="h-2 w-2 shrink-0 rounded-full dark:invert"
+          className="h-2 w-2 shrink-0 rounded-full"
           style={{ background: priority.color }}
           title={`${priority.name} priority`}
         />

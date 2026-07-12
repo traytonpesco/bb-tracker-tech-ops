@@ -1,4 +1,5 @@
 // Core domain constants for Bright.Blue Connect Tracker.
+import { columnColor, priorityColor, stageColor } from '../utils/colors'
 
 export const INITIATIVES = [
   { id: 'long-term-listings', name: 'Long-Term Listings', color: '#2563eb' },
@@ -10,27 +11,27 @@ export const INITIATIVES = [
   { id: 'platform-infra', name: 'Platform & Infra', color: '#4b5563' }
 ]
 
-// Each initiative moves through three stages.
-// Greyscale by design: color is reserved for initiative progress only.
+// Default lifecycle stages for initiatives (custom stages can still be added via "+").
 export const STAGES = [
-  { id: 'bidding', name: 'Bidding', color: '#9ca3af' },
-  { id: 'acceptance-go-live', name: 'Acceptance & Go-Live', color: '#6b7280' },
-  { id: 'post-go-live', name: 'Post Go-Live', color: '#374151' }
+  { id: 'bidding', name: 'Bidding', color: stageColor('bidding') },
+  { id: 'acceptance-go-live', name: 'Acceptance & Go-Live', color: stageColor('acceptance-go-live') },
+  { id: 'post-go-live', name: 'Post Go-Live', color: stageColor('post-go-live') },
+  { id: 'renewal', name: 'Renewal', color: stageColor('renewal') },
+  { id: 'post-campaign', name: 'Post Campaign', color: stageColor('post-campaign') }
 ]
 
-// Board columns. Darker grey signals further progress.
+// Default board columns (colors match the kanban progression ramp).
 export const STATUSES = [
-  { id: 'not-started', name: 'Backlog', color: '#b8bfc9' },
-  { id: 'in-progress', name: 'In Progress', color: '#6b7280' },
-  { id: 'done', name: 'Done', color: '#111827' }
+  { id: 'not-started', name: 'Backlog', color: columnColor(0, 3) },
+  { id: 'in-progress', name: 'In Progress', color: columnColor(1, 3) },
+  { id: 'done', name: 'Done', color: columnColor(2, 3) }
 ]
 
-// Darker grey signals higher priority.
 export const PRIORITIES = [
-  { id: 'low', name: 'Low', color: '#cbd5e1' },
-  { id: 'medium', name: 'Medium', color: '#94a3b8' },
-  { id: 'high', name: 'High', color: '#4b5563' },
-  { id: 'urgent', name: 'Urgent', color: '#0f172a' }
+  { id: 'low', name: 'Low', color: priorityColor('low') },
+  { id: 'medium', name: 'Medium', color: priorityColor('medium') },
+  { id: 'high', name: 'High', color: priorityColor('high') },
+  { id: 'urgent', name: 'Urgent', color: priorityColor('urgent') }
 ]
 
 export const VIEWS = [

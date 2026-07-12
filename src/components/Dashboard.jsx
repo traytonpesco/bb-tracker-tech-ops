@@ -105,7 +105,7 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, columns = 
         <section className={cn(cardClass, 'col-span-12 lg:col-span-4')}>
           <span className={cardLabelClass}>Tasks by status</span>
           <div className="relative mx-auto mb-1.5 mt-4 w-[150px]">
-            <svg viewBox="0 0 120 120" className="h-[150px] w-[150px] dark:invert">
+            <svg viewBox="0 0 120 120" className="h-[150px] w-[150px]">
               <circle cx="60" cy="60" r="52" fill="none" stroke="#eef2f7" strokeWidth="14" />
               {segments.map((seg, idx) => seg.fraction > 0 && (
                 <circle
@@ -130,7 +130,7 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, columns = 
           <ul className="mt-3 flex flex-col gap-2">
             {statusCounts.map((s) => (
               <li key={s.id} className="flex items-center gap-2.5 text-[13px]">
-                <span className="h-2.5 w-2.5 rounded-full dark:invert" style={{ background: s.color }} />
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
                 <span className="flex-1 text-slate-500 dark:text-slate-400">{s.name}</span>
                 <span className="font-semibold tabular-nums">{s.count}</span>
               </li>
@@ -209,7 +209,7 @@ export default function Dashboard({ tasks, initiatives = INITIATIVES, columns = 
                             onClick={() => onOpenTask(t)}
                           >
                             <span
-                              className="h-[7px] w-[7px] shrink-0 rounded-full dark:invert"
+                              className="h-[7px] w-[7px] shrink-0 rounded-full"
                               style={{ background: columnMeta(t.status).color }}
                             />
                             <span className="min-w-0 flex-1 truncate text-xs">{t.title || 'Untitled task'}</span>
