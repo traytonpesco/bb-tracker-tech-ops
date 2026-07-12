@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { columnColor } from '../utils/colors'
 import { useSharedState } from './remote'
 
 const STORAGE_KEY = 'bbct.columns.v1'
@@ -11,17 +12,6 @@ export const DEFAULT_COLUMNS = [
   { id: 'in-progress', name: 'In Progress' },
   { id: 'done', name: 'Done' }
 ]
-
-// Greyscale ramp: leftmost light, rightmost dark (further along = darker),
-// so color stays reserved for initiative progress only.
-const RAMP_START = [0xb8, 0xbf, 0xc9]
-const RAMP_END = [0x11, 0x18, 0x27]
-
-export function columnColor(index, total) {
-  const t = total <= 1 ? 1 : index / (total - 1)
-  const c = RAMP_START.map((s, i) => Math.round(s + (RAMP_END[i] - s) * t))
-  return `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`
-}
 
 // Module-level mirror of the current columns so plain helpers (format.js) can
 // answer "is this task done?" without threading props through every component.

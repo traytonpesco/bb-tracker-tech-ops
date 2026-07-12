@@ -27,7 +27,7 @@ export default function ListView({ tasks, onOpenTask, showInitiative, nameOf = i
         <section key={stage.id}>
           <header className="mb-2 flex items-center gap-2.5 px-1">
             <span
-              className="rounded-md px-2 py-0.5 text-[11px] font-semibold dark:invert"
+              className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
               style={{ color: stage.color, background: `${stage.color}1a` }}
             >
               {stage.name}
@@ -47,9 +47,9 @@ export default function ListView({ tasks, onOpenTask, showInitiative, nameOf = i
                   className="grid w-full grid-cols-[16px_16px_1fr_26px] items-center gap-2.5 border-b border-slate-200 px-3.5 py-3 text-left transition-colors last:border-b-0 hover:bg-slate-900/[0.03] md:grid-cols-[22px_20px_1fr_auto_150px_96px_30px] md:gap-3 md:px-4 dark:border-slate-800 dark:hover:bg-white/5"
                   onClick={() => onOpenTask(task)}
                 >
-                  <span className="inline-block h-2 w-2 rounded-full dark:invert" style={{ background: status.color }} />
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: status.color }} />
                   <span title={`${priority.name} priority`}>
-                    <span className="inline-block h-2 w-2 rounded-full dark:invert" style={{ background: priority.color }} />
+                    <span className="inline-block h-2 w-2 rounded-full" style={{ background: priority.color }} />
                   </span>
                   <span className="truncate text-[13.5px] font-medium">{task.title || 'Untitled task'}</span>
                   {showInitiative && (

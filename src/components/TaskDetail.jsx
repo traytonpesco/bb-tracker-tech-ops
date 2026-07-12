@@ -371,7 +371,7 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
               {isNew ? 'New task' : task.id}
             </span>
             <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold dark:invert"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
               style={{ color: columnMeta(task.status).color, background: `${columnMeta(task.status).color}1a` }}
             >
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: columnMeta(task.status).color }} />
@@ -421,7 +421,7 @@ export default function TaskDetail({ task, isNew, initiatives = INITIATIVES, col
               <span className={fieldLabelClass}>Priority</span>
               <div className="relative flex items-center">
                 <span
-                  className="absolute left-2.5 z-10 h-2 w-2 rounded-full dark:invert"
+                  className="absolute left-2.5 z-10 h-2 w-2 rounded-full"
                   style={{ background: priorityMeta(task.priority).color }}
                 />
                 <select

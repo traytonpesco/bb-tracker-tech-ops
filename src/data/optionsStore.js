@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useSharedState } from './remote'
 import { PEOPLE, VIEWS, STAGES, TEAMS } from './constants'
+import { stageColor } from '../utils/colors'
 
 // User-extendable option lists (assignees, views, stages, teams). Built-in
 // defaults come from constants; custom additions are stored here and synced to
@@ -10,10 +11,15 @@ const VIEWS_KEY = 'bbct.views.v1'
 const STAGES_KEY = 'bbct.stages.v1'
 const TEAMS_KEY = 'bbct.teams.v1'
 
-const CUSTOM_STAGE_COLOR = '#6b7280'
-
 const asArray = (v) => (Array.isArray(v) ? v : [])
 const dedupe = (arr) => [...new Set(arr)]
+const builtInStageNames = new Set(STAGES.map((s) => s.name.toLowerCase()))
+
+// Skip custom stages that duplicate a built-in name (e.g. added via "+" before
+// the stage was promoted to a default).
+function mergeCustomStages(custom) {
+  return asArray(custom).filter((s) => !builtInStageNames.has(s.name?.toLowerCase()))
+}
 
 // Module mirrors so plain lookups (used by cards/list without the hook) can
 // resolve custom stage/view metadata during the same render.
@@ -28,7 +34,7 @@ function syncViewMeta(list) {
 }
 
 export function stageMeta(id) {
-  return STAGE_META.get(id) || { id, name: id, color: '#94a3b8' }
+  return STAGE_META.get(id) || { id, name: id, color: stageColor(id) }
 }
 export function viewName(id) {
   return VIEW_META.get(id)?.name ?? id
@@ -45,7 +51,7 @@ export function useOptions() {
     [customPeople]
   )
   const views = useMemo(() => [...VIEWS, ...asArray(customViews)], [customViews])
-  const stages = useMemo(() => [...STAGES, ...asArray(customStages)], [customStages])
+  const stages = useMemo(() => [...STAGES, ...mergeCustomStages(customStages)], [customStages])
   const teams = useMemo(() => dedupe([...TEAMS, ...asArray(customTeams)]), [customTeams])
 
   // Keep the module mirrors current for card/list lookups.
@@ -88,7 +94,7 @@ export function useOptions() {
     const trimmed = name.trim()
     if (!trimmed) return null
     const id = `stage-${Date.now().toString(36)}`
-    setCustomStages((prev) => [...asArray(prev), { id, name: trimmed, color: CUSTOM_STAGE_COLOR }])
+    setCustomStages((prev) => [...asArray(prev), { id, name: trimmed, color: stageColor(id) }])
     return id
   }, [setCustomStages])
 

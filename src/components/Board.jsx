@@ -145,7 +145,7 @@ export default function Board({
                   onClick={() => beginRename(status)}
                   title="Click to rename"
                 >
-                  <span className="h-2 w-2 shrink-0 rounded-full dark:invert" style={{ background: status.color }} />
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: status.color }} />
                   {status.name}
                 </button>
               )}

@@ -1,24 +1,12 @@
 // Small formatting and derivation helpers shared across views.
 import { getDoneColumnId } from '../data/columnsStore'
+export { avatarColor } from './colors'
 
 export function initials(name) {
   if (!name) return '?'
   const parts = name.trim().split(/\s+/)
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-}
-
-// Deterministic avatar shade derived from the owner name. Greyscale only.
-const AVATAR_COLORS = [
-  '#1f2937', '#374151', '#4b5563', '#111827',
-  '#52525b', '#2d2d33', '#3f3f46', '#27272a'
-]
-
-export function avatarColor(name) {
-  if (!name) return '#b8bfc9'
-  let hash = 0
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
 }
 
 export function formatDate(iso) {

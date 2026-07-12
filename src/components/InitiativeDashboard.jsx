@@ -56,11 +56,11 @@ export default function InitiativeDashboard({ tasks, projects, columns = DEFAULT
           <ul className="mt-4 flex flex-col gap-3">
             {statusCounts.map((s) => (
               <li key={s.id} className="flex items-center gap-2.5 text-xs">
-                <span className="h-2.5 w-2.5 rounded-full dark:invert" style={{ background: s.color }} />
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
                 <span className="min-w-[92px] text-slate-500 dark:text-slate-400">{s.name}</span>
                 <span className="h-[7px] flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                   <span
-                    className="block h-full rounded-full dark:invert"
+                    className="block h-full rounded-full"
                     style={{ width: `${total ? (s.count / total) * 100 : 0}%`, background: s.color }}
                   />
                 </span>
