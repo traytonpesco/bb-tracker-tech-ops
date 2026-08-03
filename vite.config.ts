@@ -11,6 +11,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Fail rather than fall through to 5174: only 5173 is in GoTrue's redirect
+    // allow-list, so a silent port bump sends every magic link to site_url.
+    strictPort: true,
     open: true,
   },
 });

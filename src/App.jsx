@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Menu } from 'lucide-react'
 import { Shell } from '@/components/layout/Shell'
+import { useAuth } from '@/lib/auth'
 import { bootRemote } from './data/remote'
 import { INITIATIVES } from './data/constants'
 import { useTasks, createBlankTask } from './data/store'
@@ -11,6 +12,12 @@ import { usePRDs } from './data/prdStore'
 import { useSavedFilters } from './data/filtersStore'
 import { useTrash } from './data/trashStore'
 import { uniqueTags, taskTags } from './utils/format'
+import { useRealtimeSync } from './data/queries'
+import Snapshot from './components/snapshot/Snapshot'
+// Aliased: the legacy TaskDetail below still serves the old Board screens until
+// they are deleted, and the two cannot share a name in the meantime.
+import { TaskDetail as SnapshotTaskDetail } from './components/task'
+import { DocumentViewer } from './components/documents'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import InitiativeHeader from './components/InitiativeHeader'
@@ -23,12 +30,16 @@ import Dashboard from './components/Dashboard'
 import InitiativeDashboard from './components/InitiativeDashboard'
 import PrdView from './components/PrdView'
 import KanbanToolbar from './components/KanbanToolbar'
-import SyncStatus from './components/SyncStatus'
 import TrashPanel from './components/TrashPanel'
 
 export default function App() {
   // Connect to the shared database (no-op when no credentials are set).
   useEffect(() => { bootRemote() }, [])
+
+  // One subscription for the whole app; every table invalidates its query.
+  useRealtimeSync()
+
+  const { profile, signOut } = useAuth()
 
   const { tasks, upsertTask, updateTask, deleteTask } = useTasks()
   const { initiatives, nameOf, renameInitiative, addInitiative, removeInitiative, restoreInitiative, priorityId, togglePriority } = useInitiatives()
@@ -38,7 +49,7 @@ export default function App() {
   const { filters: savedFilters, addFilter, removeFilter } = useSavedFilters()
   const { items: trashItems, addToTrash, removeFromTrash } = useTrash()
 
-  const [screen, setScreen] = useState('workspace') // 'workspace' | 'dashboard'
+  const [screen, setScreen] = useState('snapshot') // 'snapshot' | 'workspace' | 'dashboard'
   const [selectedInitiative, setSelectedInitiative] = useState('all')
   const [initiativeSection, setInitiativeSection] = useState('dashboard') // 'dashboard' | 'prd' | projectId
   const [view, setView] = useState('board') // 'board' | 'list' (All Initiatives only)
@@ -46,6 +57,10 @@ export default function App() {
   const [isNewDraft, setIsNewDraft] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
+  // Stand-ins for the task panel and the document viewer, which are being built
+  // separately. Swap these two handlers for the real ones.
+  const [snapshotTaskId, setSnapshotTaskId] = useState(null)
+  const [snapshotDoc, setSnapshotDoc] = useState(null)
   const [activeTags, setActiveTags] = useState([])
   const [activePeople, setActivePeople] = useState([])
 
@@ -173,6 +188,12 @@ export default function App() {
 
   const openDashboard = () => {
     setScreen('dashboard')
+    setMobileNavOpen(false)
+  }
+
+  const openSnapshot = () => {
+    setScreen('snapshot')
+    setSelectedInitiative('all')
     setMobileNavOpen(false)
   }
 
@@ -447,12 +468,16 @@ export default function App() {
         onAddPrd={handleAddPrd}
         onDeleteDoc={handleDeletePrd}
         onOpenDashboard={openDashboard}
+        onOpenSnapshot={openSnapshot}
         onAddInitiative={handleAddInitiative}
         onCloseMobileNav={() => setMobileNavOpen(false)}
         trashCount={trashItems.length}
         onOpenTrash={() => setTrashOpen(true)}
         isDark={isDark}
         onToggleDark={() => setIsDark((v) => !v)}
+        userName={profile?.name}
+        userEmail={profile?.email}
+        onSignOut={signOut}
       />
 
       {mobileNavOpen && (
@@ -476,7 +501,14 @@ export default function App() {
           </span>
         </div>
 
-        {screen === 'dashboard' ? (
+        {screen === 'snapshot' ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <Snapshot
+              onOpenTask={setSnapshotTaskId}
+              onOpenDocument={setSnapshotDoc}
+            />
+          </div>
+        ) : screen === 'dashboard' ? (
           <Dashboard
             tasks={tasks}
             initiatives={initiatives}
@@ -555,7 +587,13 @@ export default function App() {
         )}
       </main>
 
-      <SyncStatus />
+
+      <SnapshotTaskDetail taskId={snapshotTaskId} onClose={() => setSnapshotTaskId(null)} />
+
+      <DocumentViewer
+        documentId={snapshotDoc?.id ?? null}
+        onClose={() => setSnapshotDoc(null)}
+      />
 
       {activeTask && (
         <TaskDetail
@@ -585,3 +623,4 @@ export default function App() {
     </Shell>
   )
 }
+

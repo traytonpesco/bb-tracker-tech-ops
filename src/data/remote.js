@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createClient } from '@supabase/supabase-js'
 
-// Supabase credentials come from Vite env vars. When they are absent the app
-// runs exactly as before: pure localStorage, single browser, no sharing.
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Forced off. This module is the legacy sync layer, awaiting deletion with the
+// screens that still use it, and it must not reach the network again:
+//
+//  - it built a SECOND GoTrue client on the default storage key, so it and
+//    `lib/supabase.ts` raced each other refreshing the same session token, and
+//  - it reads a `workspace` table that no longer exists.
+//
+// The remaining consumers degrade to the pure-localStorage path they already
+// had, which is how this app actually ran for its whole life.
+export const remoteEnabled = false
 
-export const remoteEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY)
-
-const supabase = remoteEnabled ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
+const supabase = null
 
 // Every collection (tasks, initiative names, projects, prds, ...) is stored as a
 // single row in this table, keyed by its storage key, with the value in `data`.

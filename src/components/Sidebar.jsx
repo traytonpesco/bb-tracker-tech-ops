@@ -7,6 +7,8 @@ import {
   Folder,
   LayoutDashboard,
   Layers,
+  ListOrdered,
+  LogOut,
   Moon,
   Plus,
   SquareKanban,
@@ -16,8 +18,13 @@ import {
   X
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { avgProgress } from '../utils/format'
-import ProgressRing from './ProgressRing'
+import Avatar from './Avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 
 const SECTION_ICONS = {
   dashboard: <LayoutDashboard className="h-3.5 w-3.5" />,
@@ -41,10 +48,9 @@ const addInputClass =
 // the light/dark toggle. Slides in as a drawer on mobile.
 export default function Sidebar({
   tasks, initiatives, selectedInitiative, activeScreen, initiativeSection, mobileOpen, priorityId,
-  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onDeleteDoc, onOpenDashboard, onAddInitiative, onCloseMobileNav,
-  trashCount = 0, onOpenTrash, isDark = false, onToggleDark
+  projectsFor, prdsFor, onSelectInitiative, onSelectSection, onAddKanban, onAddPrd, onDeleteDoc, onOpenDashboard, onOpenSnapshot, onAddInitiative, onCloseMobileNav,
+  trashCount = 0, onOpenTrash, isDark = false, onToggleDark, userName, userEmail, onSignOut
 }) {
-  const overall = avgProgress(tasks)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
   const addInputRef = useRef(null)
@@ -265,8 +271,6 @@ export default function Sidebar({
   }
 
   const renderInitiative = (initiative, pinned = false) => {
-    const scoped = tasks.filter((t) => t.initiative === initiative.id)
-    const progress = avgProgress(scoped)
     const isSel = activeScreen === 'workspace' && selectedInitiative === initiative.id
     const isOpen = expandedId === initiative.id
     return (
@@ -316,13 +320,6 @@ export default function Sidebar({
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-600" />
             )}
             <span className="min-w-0 flex-1 truncate">{initiative.name}</span>
-            <ProgressRing
-              value={progress}
-              size={22}
-              stroke={3}
-              color={initiative.color}
-              trackColor={isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.1)'}
-            />
           </button>
         </div>
         {isOpen && renderSections(initiative)}
@@ -354,21 +351,14 @@ export default function Sidebar({
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="mb-1.5 flex items-baseline justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
-            Overall progress
-          </span>
-          <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">{overall}%</span>
-        </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-          <div
-            className="h-full rounded-full bg-slate-700 transition-[width] duration-500 dark:bg-slate-300"
-            style={{ width: `${overall}%` }}
-          />
-        </div>
       </div>
 
       <nav className="hide-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+        <button className={navItemClass(activeScreen === 'snapshot')} onClick={onOpenSnapshot}>
+          <ListOrdered className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">Snapshot</span>
+        </button>
+
         <button className={navItemClass(activeScreen === 'dashboard')} onClick={onOpenDashboard}>
           <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">Dashboard</span>
@@ -386,7 +376,6 @@ export default function Sidebar({
         >
           <Layers className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">All Initiatives</span>
-          <span className="text-[11px] tabular-nums text-slate-400">{overall}%</span>
         </button>
 
         {restInitiatives.map((initiative) => renderInitiative(initiative))}
@@ -418,6 +407,22 @@ export default function Sidebar({
       </nav>
 
       <div className="shrink-0 border-t border-slate-200/80 px-2 pb-3 pt-2 dark:border-slate-800/60">
+        {(userName || userEmail) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className={cn(navItemClass(false), 'mb-0.5')}>
+                <Avatar name={userName || userEmail} size={22} title={userEmail} />
+                <span className="min-w-0 flex-1 truncate text-left">{userName || userEmail}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="w-48">
+              <DropdownMenuItem onSelect={onSignOut} className="gap-2 text-red-600 focus:text-red-600 dark:text-red-400 dark:focus:text-red-400">
+                <LogOut className="h-3.5 w-3.5" aria-hidden />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <button className={navItemClass(false)} onClick={onOpenTrash}>
           <Archive className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">Archive</span>
