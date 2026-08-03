@@ -1,5 +1,9 @@
-// Small formatting and derivation helpers shared across views.
-import { getDoneColumnId } from '../data/columnsStore'
+// What survived the demolition: the two helpers Avatar needs.
+//
+// Everything else here derived from fields the v2 model deleted — `percentDone`
+// drove the progress rings, `tags` drove the filter bar, and `isDone` asked a
+// user-defined column whether it meant "done". Dates now live in
+// `data/freshness.ts`, which reasons about confirmation as well as the date.
 export { avatarColor } from './colors'
 
 export function initials(name) {
@@ -7,63 +11,4 @@ export function initials(name) {
   const parts = name.trim().split(/\s+/)
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-}
-
-export function formatDate(iso) {
-  if (!iso) return ''
-  const d = new Date(iso + 'T00:00:00')
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
-// A task is complete when it sits in the final (rightmost) board column.
-export function isDone(task) {
-  return task?.status === getDoneColumnId()
-}
-
-export function isOverdue(task) {
-  if (!task.dueDate || isDone(task)) return false
-  const due = new Date(task.dueDate + 'T23:59:59')
-  return due.getTime() < Date.now()
-}
-
-// Progress used for rings and bars. Done counts as complete regardless of stored percent.
-export function taskProgress(task) {
-  if (isDone(task)) return 100
-  return Math.max(0, Math.min(100, Number(task.percentDone) || 0))
-}
-
-export function avgProgress(tasks) {
-  if (!tasks.length) return 0
-  const total = tasks.reduce((sum, t) => sum + taskProgress(t), 0)
-  return Math.round(total / tasks.length)
-}
-
-export function taskTags(task) {
-  return Array.isArray(task?.tags) ? task.tags : []
-}
-
-// Unique, sorted list of every tag used across the given tasks.
-export function uniqueTags(tasks) {
-  const set = new Set()
-  tasks.forEach((t) => taskTags(t).forEach((tag) => set.add(tag)))
-  return [...set].sort((a, b) => a.localeCompare(b))
-}
-
-// Download a document as a .md or .html file, named after its title.
-// Shared by the task panel's linked-doc row and the Documents view toolbar.
-export function downloadDoc(doc) {
-  if (!doc) return
-  const isHtml = doc.format === 'html'
-  const content = isHtml ? (doc.html || '') : (doc.markdown || '')
-  const base = (doc.title || '').trim().replace(/[\\/:*?"<>|]/g, '-') || 'document'
-  const blob = new Blob([content], { type: isHtml ? 'text/html' : 'text/markdown' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = base + (isHtml ? '.html' : '.md')
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }

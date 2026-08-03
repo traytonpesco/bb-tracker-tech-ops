@@ -3,7 +3,6 @@
 
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { downloadDoc } from '@/utils/format'
 
 marked.setOptions({ gfm: true, breaks: true })
 

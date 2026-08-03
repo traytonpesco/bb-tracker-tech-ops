@@ -1,14 +1,97 @@
 # Active Context
 
-_Last updated: 2026-08-03 — v2 planning session. See
+_Last updated: 2026-08-03, end of the first build session. See
 `memory-bank/plan_v2_snapshot.md` for the spec being executed._
 
 ## Current focus
 **Product reset.** The app reproduced Odoo's clunk (two overlapping lifecycles,
 five views, 17-field tasks) instead of replacing it. v2 narrows it to three
 questions answered on one screen: who is working on what, when it will be done,
-and what the top priorities are. Direction is set in `plan_v2_snapshot.md`;
-nothing is built yet.
+and what the top priorities are. Direction is set in `plan_v2_snapshot.md`.
+
+## Where the build actually is
+
+Phases 0, 2, 4, 5 are done, 3 and 6 are partial, and **Phase 1 (demolition) was
+skipped and is now half-finished on a branch.** Phase 7 ran early and out of
+order: the cloud project exists because it was the cheapest way to answer "can
+we just put the mock data somewhere shared", so the plan's "no cloud until
+Phase 7" rule is spent. That is fine, but it means the local stack is no longer
+the only source of truth and the two can drift.
+
+| Phase | State |
+|---|---|
+| 0 Local foundation | Done |
+| 1 Demolition | **Half done, uncommitted branch — see below** |
+| 2 Snapshot | Done |
+| 3 Editing | Slide-over done; initiative board on the new model not built |
+| 4 Ranking | Done |
+| 5 Documents | Attach, chips, viewer done; no docs index or search |
+| 6 Dates | Freshness done; calendar ported but **not wired into the app** |
+| 7 Go live | Cloud DB, auth config done; Vercel env, Resend, real roster left |
+| 8 Email | Not started |
+
+Not built at all, and all of §7 assumes them: **routing** (navigation is a
+`useState`, so nothing is linkable), `/archive`, `/docs`, `/people`, and the
+per-initiative board.
+
+## Cloud project (added 2026-08-03)
+
+`bb-tracker`, ref `agrllejcrhkppakblsww`, us-east-1, Postgres 17.
+
+- Schema and seed are byte-identical to local, verified by digesting columns,
+  constraints, policies, triggers, function bodies, grants and the realtime
+  publication on both sides. The only difference is that cloud's default
+  privileges grant `service_role` EXECUTE on the trigger functions; it is inert
+  and was deliberately left alone.
+- Migration history is reconciled. The three migrations were first applied
+  through the Supabase MCP, which recorded them under the timestamps they *ran*
+  rather than the filenames, so `db push` would have replayed them. Repaired
+  with `supabase migration repair`; local and remote now list identically.
+- **Public signup is closed and was verified by attacking it** — `/signup`
+  returns 422 `signup_disabled`, and `anon` gets `permission denied` on both
+  `tasks` and `is_admin()` over HTTP.
+- `supabase config push` sends *the whole file*, including CLI local-dev
+  defaults. It silently loosened cloud's `otp_length` (8→6) and `max_frequency`
+  (60s→1s); both are pinned back in `config.toml` with comments. Check the diff
+  it prints before accepting it, every time.
+- `site_url` is `http://localhost:5173`. **This must change before Vercel**, with
+  the production URL added to `additional_redirect_urls`.
+- The admin is `will@secretlab.com` — the seeded `will@bright.blue` was a
+  fabricated address at a domain whose mailboxes do not exist. The remaining
+  four seeded users are still fake `@bright.blue` identities and are placeholders
+  until the real roster arrives.
+- Email delivery is unproven. A magic link was accepted and dispatched by
+  Supabase's built-in sender, which only delivers to members of the Supabase
+  org and caps at a couple per hour. Resend is still required before anyone
+  else can log in.
+- `.env` points at **cloud**, not local; local values are commented out in the
+  same file. Anything done in the dev server now edits shared data.
+
+## Picking up the demolition
+
+`main` (`f498055`) is complete and runnable. The branch `feat/v2-demolition`
+holds a **deliberately broken** commit: the 27 deletions landed, the rewrites
+did not, and `App.jsx` still imports files that no longer exist. It will not
+build. Remaining, in order:
+
+1. Finish `docFile.ts` — it still imports `downloadDoc` from `utils/format`,
+   which was trimmed to just `initials`/`avatarColor` for `Avatar`. Move the
+   download implementation into `docFile.ts` and drop the old-shape adapter.
+2. Rewrite `App.jsx` (627 lines, mostly dead) around Snapshot + calendar +
+   slide-over + doc viewer.
+3. Replace `Sidebar.jsx` with a simplified version — the initiative/project/PRD
+   tree it renders is gone.
+4. Wire `components/calendar/CalendarView.tsx`, which has never been rendered.
+5. Add a minimal `/archive`. The slide-over can archive *and* restore, but an
+   archived task vanishes from the Snapshot, so today archiving is a one-way
+   trap. `useArchivedTasks()` already exists.
+
+`Board.jsx` and `TaskCard.jsx` were deleted rather than kept as §3 says: both
+depend on `optionsStore`/`constants` and the fields v2 removed, so keeping them
+would have meant rewriting them for a screen nobody has built. They are
+recoverable from `f498055` when the initiative board gets built.
+
+UI polish is the user's own work, on a branch off the finished demolition.
 
 Locked: Supabase Auth magic link, real Postgres tables with RLS (no more JSON
 blobs), admin/member with ranking as the sole privileged verb, priority as a
