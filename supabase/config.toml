@@ -159,7 +159,8 @@ enabled = true
 # Vite dev server (see `server.port` in vite.config.js). The default of :3000 was
 # wrong for this repo: `open: true` launches http://localhost:5173, so every magic
 # link bounced to a port with nothing behind it.
-site_url = "http://localhost:5173"
+# Production (Will's Vercel deploy). Local dev still works via additional_redirect_urls.
+site_url = "https://bb-tracker-alpha.vercel.app"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
@@ -167,6 +168,8 @@ site_url = "http://localhost:5173"
 # bare origin with no path - hence both the bare entry and the /** entry, and both
 # host spellings, since localhost and 127.0.0.1 are different origins to GoTrue.
 additional_redirect_urls = [
+  "https://bb-tracker-alpha.vercel.app",
+  "https://bb-tracker-alpha.vercel.app/**",
   "http://localhost:5173",
   "http://localhost:5173/**",
   "http://127.0.0.1:5173",
@@ -184,11 +187,12 @@ enable_refresh_token_rotation = true
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project.
-# OFF: this is an invite-only internal tool (plan v2 §4, "Who can sign up"). While
-# this was true, /auth/v1/signup handed an arbitrary email address a working
-# access token, and every RLS policy grants `authenticated` read of the entire
-# company. Add teammates by invite from the dashboard instead.
-enable_signup = false
+# ON (changed 2026-08-04): reversed from the original invite-only design (plan v2
+# §4, "Who can sign up"). Any email can now self-register via OTP and, since every
+# RLS policy grants `authenticated` read of the entire company, immediately see
+# all initiatives/tasks. Accepted tradeoff for self-serve login; revisit with a
+# domain allow-list trigger on auth.users if that scope becomes a problem.
+enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -235,9 +239,10 @@ web3 = 30
 # Must stay TRUE. The CLI maps this single key onto GOTRUE_EXTERNAL_EMAIL_ENABLED,
 # so setting it false does not merely block new email signups — it switches the
 # email provider off entirely and locks the whole team out of magic-link login.
-# New accounts are blocked by `[auth] enable_signup = false` (the master switch,
-# verified: /auth/v1/signup returns 422) plus `shouldCreateUser: false` on the
-# client. Do not "harden" this to false; it is a lockout, not a lock.
+# New accounts are now allowed via `[auth] enable_signup = true` (the master
+# switch) plus `shouldCreateUser: true` on the client. Do not set this one to
+# false on its own — it disables the email provider entirely, not just signups,
+# locking out existing users too.
 enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.

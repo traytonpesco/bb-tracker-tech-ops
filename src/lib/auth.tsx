@@ -28,6 +28,18 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
+// Mirrors the allow-list enforced server-side by the enforce_allowed_signup_domain
+// trigger (20260804150754_restrict_signup_email_domains.sql). Keep the two in
+// step: this copy only saves a round trip for the common case (wrong domain);
+// the trigger is what actually blocks anyone who skips this and hits the API
+// directly, so it is safe for this list to be visible in client code.
+const ALLOWED_SIGNUP_DOMAINS = ['bright.blue', 'secretlab.com']
+
+function isAllowedSignupEmail(email: string): boolean {
+  const domain = email.split('@')[1]?.toLowerCase()
+  return Boolean(domain) && ALLOWED_SIGNUP_DOMAINS.includes(domain)
+}
+
 async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
     .from('profiles')
@@ -86,19 +98,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   /**
    * GoTrue's own wording is written for whoever configured the project, not for
-   * whoever is trying to get in. `shouldCreateUser: false` plus an address that
-   * is not seeded answers "Signups not allowed for otp" — which a colleague
-   * reads as "this app is refusing me" when the real meaning is "you typed an
-   * address that is not on the team." That distinction matters here because the
-   * seed roster and the live roster have already drifted once (the admin was
-   * seeded as will@bright.blue and lives at will@secretlab.com), so entering a
-   * plausible-but-wrong work address is the likely first attempt, not an edge
-   * case.
+   * whoever is trying to get in. These are the cases worth translating; everything
+   * else falls through to the raw message.
+   *
+   * "Database error saving new user" is what a rejection from
+   * enforce_allowed_signup_domain looks like by the time it reaches the client —
+   * GoTrue does not forward the trigger's own message text. The domain precheck
+   * in signInWithOtp catches this up front for the normal case, so a real
+   * off-domain address never reaches the network; this mapping is the fallback
+   * for anyone who bypasses that (or if the two allow-lists ever drift).
    */
   const loginErrorMessage = (error: { message: string; status?: number }) => {
     const message = error.message.toLowerCase()
-    if (/signups? not allowed|user not found/.test(message)) {
-      return 'That address is not on the team yet. Check for a typo, or ask an admin to add you.'
+    if (/signups? not allowed/.test(message)) {
+      return 'Sign-ups are currently disabled. Ask an admin to add you.'
+    }
+    if (/database error saving new user/.test(message)) {
+      return `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign up. Ask an admin if you need access.`
+    }
+    if (/error sending magic link|error sending confirmation/.test(message)) {
+      return 'Could not send the sign-in email right now. Email delivery may be misconfigured — ask an admin to check it.'
     }
     if (error.status === 429 || /rate limit|too many/.test(message)) {
       return 'Too many links requested. Wait a minute, then try again.'
@@ -107,12 +126,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signInWithOtp = async (email: string) => {
+    if (!isAllowedSignupEmail(email)) {
+      return {
+        error: `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign up. Ask an admin if you need access.`
+      }
+    }
+
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: {
-        // Public signup is disabled by design (see plan_v2_snapshot.md §4) —
-        // accounts are seeded/invited, not self-served from the login screen.
-        shouldCreateUser: false,
+        // Open signup (changed 2026-08-04, reversing plan_v2_snapshot.md §4):
+        // any allowed-domain email can self-register through the login screen.
+        // The matching server-side switches are `[auth] enable_signup` plus the
+        // enforce_allowed_signup_domain trigger — both must agree with this, or
+        // this flips to "Signups not allowed for otp" / a trigger rejection.
+        shouldCreateUser: true,
         // Without this, GoTrue falls back to the server's configured
         // site_url for the link's redirect, which won't match wherever this
         // app is actually being served from (localhost port, Vercel preview,
