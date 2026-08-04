@@ -10,7 +10,7 @@
 // place on every navigation). An explicit toggle always wins over that
 // default, so collapsing the current initiative sticks.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { matchPath, NavLink, useLocation } from 'react-router-dom'
 import { ChevronRight, FileText, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -125,51 +125,6 @@ function Disclosure({
         aria-hidden
       />
     </button>
-  )
-}
-
-function FoldableSection({
-  id,
-  title,
-  expansion,
-  defaultOpen = true,
-  className,
-  children
-}: {
-  id: string
-  title: string
-  expansion: Expansion
-  defaultOpen?: boolean
-  className?: string
-  children: ReactNode
-}) {
-  const open = expansion.isOpen(id, defaultOpen)
-  const listId = `sidebar-section-${id}`
-
-  return (
-    <div className={cn('mt-1', className)}>
-      <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
-      <button
-        type="button"
-        onClick={() => expansion.toggle(id, defaultOpen)}
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-label={`${open ? 'Collapse' : 'Expand'} ${title} section`}
-        className="flex w-full items-center gap-1 px-2.5 pb-1 pt-2 text-left"
-      >
-        <ChevronRight
-          className={cn(
-            'h-3 w-3 shrink-0 text-slate-400 transition-transform duration-200 dark:text-slate-500',
-            open && 'rotate-90'
-          )}
-          aria-hidden
-        />
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
-          {title}
-        </span>
-      </button>
-      {open && <div id={listId}>{children}</div>}
-    </div>
   )
 }
 
@@ -423,13 +378,11 @@ function InitiativeNode({
 function PeopleSection({
   collapsed,
   people,
-  openCounts,
-  expansion
+  openCounts
 }: {
   collapsed: boolean
   people: PersonRef[]
   openCounts: Map<string, number>
-  expansion?: Expansion
 }) {
   if (people.length === 0) return null
 
@@ -464,10 +417,12 @@ function PeopleSection({
     )
   }
 
-  if (!expansion) return null
-
   return (
-    <FoldableSection id="section:people" title="People" expansion={expansion}>
+    <div className="mt-1">
+      <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
+      <h2 className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
+        People
+      </h2>
       <ul className="flex flex-col gap-px">
         {people.map((person) => {
           const name = person.name || person.email
@@ -498,7 +453,7 @@ function PeopleSection({
           )
         })}
       </ul>
-    </FoldableSection>
+    </div>
   )
 }
 
@@ -560,30 +515,22 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="connect-slide-in-sidebar mt-1">
-      <FoldableSection
-        id="section:initiatives"
-        title="Initiatives"
-        expansion={expansion}
-        className="mt-0"
-      >
-        <ul className="flex flex-col gap-px">
-          {initiatives.map((initiative) => (
-            <InitiativeNode
-              key={initiative.id}
-              initiative={initiative}
-              tree={treeByInitiative.get(initiative.id) ?? EMPTY_TREE}
-              isCurrent={initiative.id === currentInitiativeId}
-              expansion={expansion}
-            />
-          ))}
-        </ul>
-      </FoldableSection>
-      <PeopleSection
-        collapsed={false}
-        people={people}
-        openCounts={openCounts}
-        expansion={expansion}
-      />
+      <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
+      <h2 className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
+        Initiatives
+      </h2>
+      <ul className="flex flex-col gap-px">
+        {initiatives.map((initiative) => (
+          <InitiativeNode
+            key={initiative.id}
+            initiative={initiative}
+            tree={treeByInitiative.get(initiative.id) ?? EMPTY_TREE}
+            isCurrent={initiative.id === currentInitiativeId}
+            expansion={expansion}
+          />
+        ))}
+      </ul>
+      <PeopleSection collapsed={false} people={people} openCounts={openCounts} />
     </div>
   )
 }

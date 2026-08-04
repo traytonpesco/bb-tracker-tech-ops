@@ -12,13 +12,16 @@
 
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
+import { Button } from '@/components/ui/button'
 import DocChips from '@/components/documents/DocChips'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { TaskDueCell } from '@/components/initiative/TaskDueCell'
 import { TaskStatusSelect } from '@/components/initiative/TaskStatusSelect'
 import { ErrorBanner, errorMessage, type TaskStatus } from '@/components/task/fields'
+import NewTaskDialog from '@/components/task/NewTaskDialog'
 import { TaskRowShell } from '@/components/task/TaskRowShell'
 import { useTaskPanel } from '@/components/task/TaskPanelProvider'
 import { useAuth } from '@/lib/auth'
@@ -34,6 +37,7 @@ export default function Who() {
   const profiles = useProfiles()
   const work = usePersonWork(resolvedId)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [newTaskOpen, setNewTaskOpen] = useState(false)
 
   if (profiles.isLoading || work.isLoading) return <PageState>Loading…</PageState>
   if (profiles.error) return <PageState>{errorText(profiles.error)}</PageState>
@@ -64,9 +68,19 @@ export default function Who() {
           <h1 className="truncate text-xl font-bold tracking-tight">{name}</h1>
           <p className="truncate text-[13px] text-slate-500 dark:text-slate-400">{person.email}</p>
         </div>
-        <span className="ml-auto shrink-0 tabular-nums text-sm text-slate-500 dark:text-slate-400">
-          {open} open
-        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <span className="tabular-nums text-sm text-slate-500 dark:text-slate-400">
+            {open} open
+          </span>
+          <Button
+            size="sm"
+            className="h-9 gap-1.5 rounded-full"
+            onClick={() => setNewTaskOpen(true)}
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            Task
+          </Button>
+        </div>
       </header>
 
       {actionError && (
@@ -76,7 +90,16 @@ export default function Who() {
       )}
 
       {groups.length === 0 ? (
-        <PageState>Nothing assigned to {name} right now.</PageState>
+        <PageState>
+          Nothing assigned to {name} right now.{' '}
+          <button
+            type="button"
+            onClick={() => setNewTaskOpen(true)}
+            className="text-primary hover:underline"
+          >
+            Add a task
+          </button>
+        </PageState>
       ) : (
         <div className="flex flex-col gap-6">
           {groups.map((group) => (
@@ -112,6 +135,12 @@ export default function Who() {
           ))}
         </div>
       )}
+
+      <NewTaskDialog
+        open={newTaskOpen}
+        onOpenChange={setNewTaskOpen}
+        defaultOwnerId={person.id}
+      />
     </div>
   )
 }

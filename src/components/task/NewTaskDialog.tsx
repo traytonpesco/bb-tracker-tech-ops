@@ -29,16 +29,23 @@ export interface NewTaskDialogProps {
   onOpenChange: (open: boolean) => void
   /** Preselects the initiative when opened from one, e.g. an initiative board. */
   defaultInitiativeId?: string
+  /** Preselects the owner when opened from a person lens. */
+  defaultOwnerId?: string
 }
 
-export function NewTaskDialog({ open, onOpenChange, defaultInitiativeId }: NewTaskDialogProps) {
+export function NewTaskDialog({
+  open,
+  onOpenChange,
+  defaultInitiativeId,
+  defaultOwnerId
+}: NewTaskDialogProps) {
   const { data: initiatives = [] } = useInitiatives()
   const { data: people = [] } = useProfiles()
   const createTask = useCreateTask()
 
   const [title, setTitle] = useState('')
   const [initiativeId, setInitiativeId] = useState<string | null>(defaultInitiativeId ?? null)
-  const [ownerId, setOwnerId] = useState<string | null>(null)
+  const [ownerId, setOwnerId] = useState<string | null>(defaultOwnerId ?? null)
   const [status, setStatus] = useState<TaskStatus>('todo')
   const [dueDate, setDueDate] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -53,7 +60,8 @@ export function NewTaskDialog({ open, onOpenChange, defaultInitiativeId }: NewTa
     setError(null)
     setCreated(0)
     setInitiativeId(defaultInitiativeId ?? null)
-  }, [open, defaultInitiativeId])
+    setOwnerId(defaultOwnerId ?? null)
+  }, [open, defaultInitiativeId, defaultOwnerId])
 
   const resolvedInitiativeId = initiativeId ?? (initiatives.length === 1 ? initiatives[0].id : null)
   const canSubmit = title.trim().length > 0 && Boolean(resolvedInitiativeId) && !createTask.isPending
