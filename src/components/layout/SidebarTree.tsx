@@ -479,35 +479,40 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
     return counts
   }, [tasks])
 
-  if (!initiatives || initiatives.length === 0) return null
+  // People must still render when the workspace has no initiatives yet —
+  // otherwise a fresh/empty database hides the whole person lens entry point.
+  const initiativeRows = initiatives ?? []
+  if (initiativeRows.length === 0 && people.length === 0) return null
 
   if (collapsed) {
     // The 36px rail keeps the colour bars: which initiatives exist stays
     // readable and each is still one click away (plan §8 Wireframe 0).
     return (
       <div className="mt-1 flex flex-col gap-1.5">
-        <ul
-          aria-label="Initiatives"
-          className="flex flex-col items-center gap-1.5 border-t border-slate-200 pt-2 dark:border-slate-800"
-        >
-          {initiatives.map((initiative) => (
-            <li key={initiative.id}>
-              <NavLink
-                to={`/i/${initiative.id}`}
-                title={initiative.name}
-                aria-label={initiative.name}
-                style={{ background: initiative.color }}
-                className={({ isActive }) =>
-                  cn(
-                    'block h-5 w-3 rounded-full opacity-70 transition hover:scale-110 hover:opacity-100',
-                    isActive &&
-                      'opacity-100 ring-2 ring-primary ring-offset-1 ring-offset-white dark:ring-offset-slate-950'
-                  )
-                }
-              />
-            </li>
-          ))}
-        </ul>
+        {initiativeRows.length > 0 && (
+          <ul
+            aria-label="Initiatives"
+            className="flex flex-col items-center gap-1.5 border-t border-slate-200 pt-2 dark:border-slate-800"
+          >
+            {initiativeRows.map((initiative) => (
+              <li key={initiative.id}>
+                <NavLink
+                  to={`/i/${initiative.id}`}
+                  title={initiative.name}
+                  aria-label={initiative.name}
+                  style={{ background: initiative.color }}
+                  className={({ isActive }) =>
+                    cn(
+                      'block h-5 w-3 rounded-full opacity-70 transition hover:scale-110 hover:opacity-100',
+                      isActive &&
+                        'opacity-100 ring-2 ring-primary ring-offset-1 ring-offset-white dark:ring-offset-slate-950'
+                    )
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         <PeopleSection collapsed people={people} openCounts={openCounts} />
       </div>
     )
@@ -515,21 +520,25 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="connect-slide-in-sidebar mt-1">
-      <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
-      <h2 className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
-        Initiatives
-      </h2>
-      <ul className="flex flex-col gap-px">
-        {initiatives.map((initiative) => (
-          <InitiativeNode
-            key={initiative.id}
-            initiative={initiative}
-            tree={treeByInitiative.get(initiative.id) ?? EMPTY_TREE}
-            isCurrent={initiative.id === currentInitiativeId}
-            expansion={expansion}
-          />
-        ))}
-      </ul>
+      {initiativeRows.length > 0 && (
+        <>
+          <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
+          <h2 className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
+            Initiatives
+          </h2>
+          <ul className="flex flex-col gap-px">
+            {initiativeRows.map((initiative) => (
+              <InitiativeNode
+                key={initiative.id}
+                initiative={initiative}
+                tree={treeByInitiative.get(initiative.id) ?? EMPTY_TREE}
+                isCurrent={initiative.id === currentInitiativeId}
+                expansion={expansion}
+              />
+            ))}
+          </ul>
+        </>
+      )}
       <PeopleSection collapsed={false} people={people} openCounts={openCounts} />
     </div>
   )
