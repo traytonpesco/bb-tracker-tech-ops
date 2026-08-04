@@ -555,8 +555,11 @@ export function useProfiles() {
       if (error) throw error
       return data as PersonRef[]
     },
-    // The team changes about never; re-fetching it on every focus is noise.
-    staleTime: 5 * 60 * 1000
+    // New signups mirror into profiles via handle_new_user; keep this list
+    // fresh so People updates for everyone already in the app (realtime
+    // invalidates the key; a short poll covers a missed event).
+    staleTime: 15_000,
+    refetchInterval: 30_000
   })
 }
 

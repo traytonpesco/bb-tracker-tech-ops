@@ -6,8 +6,13 @@ import {
   useState,
   type ReactNode
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
+
+// Same key as `queryKeys.profiles` — kept inline so this module does not import
+// `data/queries` (that file already imports `useAuth`).
+const PROFILES_QUERY_KEY = ['profiles'] as const
 
 export interface Profile {
   id: string
@@ -67,6 +72,7 @@ async function fetchProfile(userId: string): Promise<Profile | null> {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient()
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
@@ -87,6 +93,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextProfile = await fetchProfile(nextSession.user.id)
       if (!mounted || id !== requestId.current) return
       setProfile(nextProfile)
+      // Signup mirrors into profiles in the same transaction; refresh People so
+      // the new teammate (and everyone already signed in via realtime) shows up.
+      qc.invalidateQueries({ queryKey: PROFILES_QUERY_KEY })
     }
 
     // Resolve the persisted session before rendering anything gated on auth,
@@ -107,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [qc])
 
   const domainErrorMessage = () =>
     `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign in. Ask an admin if you need access.`
@@ -160,7 +169,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password: SHARED_LOGIN_PASSWORD
     })
-    return { error: signUpError ? loginErrorMessage(signUpError) : null }
+    if (!signUpError) {
+      // handle_new_user() already inserted the profile row; pull it into People
+      // for this session immediately (other clients get it via realtime).
+      qc.invalidateQueries({ queryKey: PROFILES_QUERY_KEY })
+      return { error: null }
+    }
+    return { error: loginErrorMessage(signUpError) }
   }
 
   const signOut = async () => {
