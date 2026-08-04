@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { freshnessDotClass, freshnessOf } from '@/data/freshness'
-import type { SnapshotTask } from '@/data/queries'
+import type { TaskRow } from '@/data/queries'
 
 // The second read on "when is it going to be done" (plan §3).
 //
@@ -38,7 +38,7 @@ const navBtnClass =
   'inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-500 transition-colors hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-100'
 
 interface CalendarViewProps {
-  tasks: SnapshotTask[]
+  tasks: TaskRow[]
   onOpenTask: (taskId: string) => void
 }
 
@@ -47,16 +47,17 @@ export default function CalendarView({ tasks, onOpenTask }: CalendarViewProps) {
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() })
 
   const byDate = useMemo(() => {
-    const map = new Map<string, SnapshotTask[]>()
+    const map = new Map<string, TaskRow[]>()
     for (const task of tasks) {
       if (!task.due_date) continue
       const list = map.get(task.due_date)
       if (list) list.push(task)
       else map.set(task.due_date, [task])
     }
-    // Ranked work first inside a day, so a busy cell leads with what matters.
+    // The task rank this used to sort by is gone. Titles keep a busy cell stable
+    // across refetches; `/calendar` is deferred, so nothing better is warranted.
     for (const list of map.values()) {
-      list.sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
+      list.sort((a, b) => a.title.localeCompare(b.title))
     }
     return map
   }, [tasks])
@@ -167,9 +168,7 @@ export default function CalendarView({ tasks, onOpenTask }: CalendarViewProps) {
                     className="flex w-full items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-left text-[11.5px] transition-colors hover:bg-slate-100 max-md:w-auto max-md:border-0 max-md:bg-transparent max-md:p-0.5 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-800"
                     style={{ borderLeft: `3px solid ${task.initiative?.color ?? '#4b5563'}` }}
                     onClick={() => onOpenTask(task.id)}
-                    title={`${task.title} — ${task.owner?.name ?? 'Unassigned'}${
-                      task.position ? ` · #${task.position}` : ''
-                    }`}
+                    title={`${task.title} — ${task.owner?.name ?? 'Unassigned'}`}
                   >
                     <span
                       className={cn('h-2 w-2 shrink-0 rounded-full', freshnessDotClass(freshnessOf(task)))}

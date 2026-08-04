@@ -25,6 +25,7 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
   const { data: documents, isLoading } = useDocuments()
   const { data: initiatives } = useInitiatives()
   const panelRef = useRef<HTMLElement>(null)
+  const restoreRef = useRef<HTMLElement | null>(null)
 
   const doc = useMemo(
     () => (documentId ? documents?.find((d) => d.id === documentId) ?? null : null),
@@ -57,6 +58,18 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
     }
   }, [isOpen])
 
+  // Programmatic opens have no Radix trigger to refocus on close — same hand-fill as TaskDetail.
+  useEffect(() => {
+    if (documentId && !restoreRef.current) {
+      restoreRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+    if (!documentId && restoreRef.current) {
+      restoreRef.current.focus()
+      restoreRef.current = null
+    }
+  }, [documentId])
+
   useEffect(() => {
     if (isOpen) panelRef.current?.focus()
   }, [isOpen, documentId])
@@ -73,7 +86,7 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end">
       <div
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] animate-in fade-in duration-150 dark:bg-slate-950/60"
+        className="connect-fade-in absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] dark:bg-slate-950/60"
         onClick={onClose}
         aria-hidden
       />
@@ -83,7 +96,7 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="relative flex h-full w-full max-w-3xl flex-col border-l border-slate-200 bg-white shadow-2xl outline-none animate-in slide-in-from-right duration-200 dark:border-slate-800 dark:bg-slate-950"
+        className="connect-slide-in-right relative flex h-full w-full max-w-3xl flex-col border-l border-slate-200 bg-white shadow-2xl outline-none dark:border-slate-800 dark:bg-slate-950"
       >
         <header className="flex items-start gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
           <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">

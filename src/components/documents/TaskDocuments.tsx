@@ -12,18 +12,11 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { useDocuments, useInitiatives, useSnapshot, type DocumentRecord } from '@/data/queries'
-import { useAttachDocument, useDetachDocument, useSaveDocument } from '@/data/mutations'
-import { DocumentViewer } from './DocumentViewer'
+import { useDocuments, useInitiatives, useTask, type DocumentRecord } from '@/data/queries'
+import { useAttachDocument, useDetachDocument } from '@/data/mutations'
+import { NewDocumentDialog } from './NewDocumentDialog'
+import { useDocumentPanel } from './DocumentPanelProvider'
 import { downloadDocumentFile, errorMessage, formatLabel } from './docFile'
 
 export interface TaskDocumentsProps {
@@ -43,41 +36,25 @@ const MAX_RESULTS = 6
  * round trips through the same menu.
  */
 export function TaskDocuments({ taskId }: TaskDocumentsProps) {
-  const { data: tasks, isLoading: tasksLoading } = useSnapshot()
+  const { data: task = null, isLoading: taskLoading } = useTask(taskId)
   const { data: documents } = useDocuments()
   const { data: initiatives } = useInitiatives()
+  const { openDocument } = useDocumentPanel()
 
   const attachDocument = useAttachDocument()
   const detachDocument = useDetachDocument()
-  const saveDocument = useSaveDocument()
 
-  const task = tasks?.find((t) => t.id === taskId) ?? null
   const attached = task?.documents ?? []
 
-  const [viewingId, setViewingId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
-  const [creating, setCreating] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createPrefill, setCreatePrefill] = useState('')
   const [error, setError] = useState<string | null>(null)
-  // Per-document so two attaches in flight don't blank each other's row.
   const [busy, setBusy] = useState<string[]>([])
 
   const searchRef = useRef<HTMLInputElement>(null)
-
-  const [draft, setDraft] = useState({
-    title: '',
-    format: 'md' as 'md' | 'html',
-    body: '',
-    initiativeId: ''
-  })
-
-  // A document belongs to an initiative; the task's own is the right default.
-  useEffect(() => {
-    if (task && !draft.initiativeId) {
-      setDraft((d) => ({ ...d, initiativeId: task.initiative_id }))
-    }
-  }, [task, draft.initiativeId])
 
   const attachedIds = useMemo(() => new Set(attached.map((d) => d.id)), [attached])
 
@@ -86,8 +63,6 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
     return (documents ?? [])
       .filter((d) => !attachedIds.has(d.id))
       .filter((d) => (q ? d.title.toLowerCase().includes(q) : true))
-      // Documents from this task's own initiative are the likely pick, so they
-      // sort first; everything else stays reachable by typing.
       .sort((a, b) => {
         const own = Number(b.initiative_id === task?.initiative_id) -
           Number(a.initiative_id === task?.initiative_id)
@@ -110,8 +85,6 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
       await run()
       return true
     } catch (e) {
-      // An RLS refusal comes back as HTTP 200 with no rows; the mutation hooks
-      // turn that into a throw. Never treat a resolved promise as proof.
       setError(errorMessage(e, fallback))
       return false
     } finally {
@@ -131,7 +104,6 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
     }
   }
 
-  // No confirmation: detaching destroys nothing and re-attaching undoes it.
   const detach = (documentId: string) =>
     withBusy(
       documentId,
@@ -139,32 +111,12 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
       'Could not detach that document.'
     )
 
-  const createAndAttach = async () => {
-    const title = draft.title.trim()
-    const initiativeId = draft.initiativeId || task?.initiative_id
-    if (!title || !initiativeId) return
-    setError(null)
+  const onDocumentCreated = async ({ id }: { id: string }) => {
     setBusy((b) => [...b, 'new'])
     try {
-      const created = await saveDocument.mutateAsync({
-        initiative_id: initiativeId,
-        title,
-        format: draft.format,
-        body: draft.body
-      })
-      try {
-        await attachDocument.mutateAsync({ taskId, documentId: created.id })
-      } catch (e) {
-        // The document exists either way — say so, or the user writes it twice.
-        setError(
-          errorMessage(e, `Saved “${title}”, but could not attach it. It is in the picker.`)
-        )
-        return
-      }
-      setDraft({ title: '', format: 'md', body: '', initiativeId })
-      setCreating(false)
+      await attachDocument.mutateAsync({ taskId, documentId: id })
     } catch (e) {
-      setError(errorMessage(e, 'Could not save that document.'))
+      setError(errorMessage(e, 'Saved the document, but could not attach it. Find it in Attach.'))
     } finally {
       setBusy((b) => b.filter((x) => x !== 'new'))
     }
@@ -183,7 +135,6 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
       if (pick) attach(pick.id)
     } else if (e.key === 'Escape') {
       e.preventDefault()
-      // Stop here rather than letting the parent slide-over close too.
       e.stopPropagation()
       setPickerOpen(false)
       setQuery('')
@@ -191,20 +142,15 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
   }
 
   const openPicker = () => {
-    setCreating(false)
+    setCreateOpen(false)
     setPickerOpen(true)
-    // The input mounts with this state change, so focus on the next frame.
     requestAnimationFrame(() => searchRef.current?.focus())
   }
 
   const startCreating = (prefillTitle = '') => {
     setPickerOpen(false)
-    setCreating(true)
-    setDraft((d) => ({
-      ...d,
-      title: prefillTitle,
-      initiativeId: d.initiativeId || task?.initiative_id || ''
-    }))
+    setCreatePrefill(prefillTitle)
+    setCreateOpen(true)
   }
 
   const recordFor = (id: string): DocumentRecord | undefined =>
@@ -254,7 +200,7 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
 
       {attached.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          {tasksLoading ? 'Loading…' : 'No documents attached yet.'}
+          {taskLoading ? 'Loading…' : 'No documents attached yet.'}
         </p>
       ) : (
         <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
@@ -268,7 +214,7 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
               >
                 <button
                   type="button"
-                  onClick={() => setViewingId(doc.id)}
+                  onClick={() => openDocument(doc.id)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   title={`Open ${doc.title}`}
                 >
@@ -405,94 +351,14 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
         </div>
       )}
 
-      {creating && (
-        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="space-y-1">
-            <Label htmlFor="new-doc-title" className="text-xs">
-              Title
-            </Label>
-            <Input
-              id="new-doc-title"
-              autoFocus
-              value={draft.title}
-              onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-              placeholder="Untitled"
-              className="h-9 text-sm"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <div className="w-36 space-y-1">
-              <Label className="text-xs">Format</Label>
-              <Select
-                value={draft.format}
-                onValueChange={(v) => setDraft((d) => ({ ...d, format: v as 'md' | 'html' }))}
-              >
-                <SelectTrigger className="h-9 text-sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="md">Markdown</SelectItem>
-                  <SelectItem value="html">HTML</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <Label className="text-xs">Initiative</Label>
-              <Select
-                value={draft.initiativeId}
-                onValueChange={(v) => setDraft((d) => ({ ...d, initiativeId: v }))}
-              >
-                <SelectTrigger className="h-9 text-sm">
-                  <SelectValue placeholder="Choose an initiative" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(initiatives ?? []).map((i) => (
-                    <SelectItem key={i.id} value={i.id}>
-                      {i.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="new-doc-body" className="text-xs">
-              Body
-            </Label>
-            <textarea
-              id="new-doc-body"
-              value={draft.body}
-              onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
-              placeholder={
-                draft.format === 'html'
-                  ? '<h1>Wireframe</h1>'
-                  : '# Notes\n\nWrite the doc, or paste it in.'
-              }
-              className="h-36 w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-[13px] leading-relaxed outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={createAndAttach}
-              disabled={!draft.title.trim() || !draft.initiativeId || busy.includes('new')}
-            >
-              {busy.includes('new') && (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-              )}
-              Create &amp; attach
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <DocumentViewer documentId={viewingId} onClose={() => setViewingId(null)} />
+      <NewDocumentDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        defaultInitiativeId={task?.initiative_id}
+        prefillTitle={createPrefill}
+        submitLabel="Create & attach"
+        onCreated={onDocumentCreated}
+      />
     </section>
   )
 }

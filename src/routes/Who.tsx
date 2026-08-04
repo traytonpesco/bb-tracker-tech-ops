@@ -1,0 +1,198 @@
+// `/who/:personId` — the person lens (plan §11.2): everything one teammate
+// owns across every initiative, subtasks included, grouped by initiative in
+// rank order. Question 1 ("who is working on what") asked from the person's
+// end instead of the initiative's.
+//
+// `/who/me` resolves to the signed-in user, so "my tasks" is one stable,
+// bookmarkable link rather than a second screen — and it renders the same
+// screen as `/who/:thatPersonsId`.
+//
+// The grouped tables deliberately reuse the `/i/:id` treatment — TaskDueCell,
+// DocChips, TaskStatusSelect — so the lens is not a new dialect.
+
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { cn } from '@/lib/utils'
+import Avatar from '@/components/Avatar'
+import DocChips from '@/components/documents/DocChips'
+import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
+import { TaskDueCell } from '@/components/initiative/TaskDueCell'
+import { TaskStatusSelect } from '@/components/initiative/TaskStatusSelect'
+import { ErrorBanner, errorMessage, type TaskStatus } from '@/components/task/fields'
+import { TaskRowShell } from '@/components/task/TaskRowShell'
+import { useTaskPanel } from '@/components/task/TaskPanelProvider'
+import { useAuth } from '@/lib/auth'
+import { useUpdateTask } from '@/data/mutations'
+import { usePersonWork, useProfiles, type PersonWorkTask } from '@/data/queries'
+import { PageState, errorText, headClass } from './cells'
+
+export default function Who() {
+  const { personId } = useParams<{ personId: string }>()
+  const { user } = useAuth()
+  const resolvedId = personId === 'me' ? user?.id : personId
+
+  const profiles = useProfiles()
+  const work = usePersonWork(resolvedId)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  if (profiles.isLoading || work.isLoading) return <PageState>Loading…</PageState>
+  if (profiles.error) return <PageState>{errorText(profiles.error)}</PageState>
+  if (work.error) return <PageState>{errorText(work.error)}</PageState>
+
+  const person = profiles.data?.find((p) => p.id === resolvedId) ?? null
+  if (!person) {
+    return (
+      <PageState>
+        That person is not on this team.{' '}
+        <Link to="/" className="text-primary hover:underline">
+          Back to Priorities
+        </Link>
+      </PageState>
+    )
+  }
+
+  const groups = work.data ?? []
+  const all = groups.flatMap((g) => g.tasks)
+  const open = all.filter((t) => t.status !== 'done').length
+  const name = person.name || person.email
+
+  return (
+    <div className="connect-rise px-4 py-5 md:px-6">
+      <header className="mb-5 flex items-center gap-3">
+        <Avatar name={name} size={36} title={person.email} />
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-bold tracking-tight">{name}</h1>
+          <p className="truncate text-[13px] text-slate-500 dark:text-slate-400">{person.email}</p>
+        </div>
+        <span className="ml-auto shrink-0 tabular-nums text-sm text-slate-500 dark:text-slate-400">
+          {open} open
+        </span>
+      </header>
+
+      {actionError && (
+        <div className="mb-4">
+          <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />
+        </div>
+      )}
+
+      {groups.length === 0 ? (
+        <PageState>Nothing assigned to {name} right now.</PageState>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {groups.map((group) => (
+            <section key={group.initiative.id}>
+              <h2 className="mb-1.5 flex min-w-0 items-center gap-2">
+                <span
+                  className="h-3.5 w-[3px] shrink-0 rounded-full"
+                  style={{ background: group.initiative.color }}
+                  aria-hidden
+                />
+                <Link
+                  to={`/i/${group.initiative.id}`}
+                  className="truncate text-[13.5px] font-medium text-primary hover:underline"
+                >
+                  {group.initiative.name}
+                </Link>
+              </h2>
+              <div
+                className="mb-2 grid grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_6.5rem] items-center gap-x-4 px-4"
+                aria-hidden
+              >
+                <span className={headClass}>Task</span>
+                <span className={headClass}>Due</span>
+                <span className={headClass}>Docs</span>
+                <span className={headClass}>Status</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {group.tasks.map((task) => (
+                  <PersonWorkLine key={task.id} task={task} onError={setActionError} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One owned row — a task, or a subtask with the parent it belongs to named. */
+function PersonWorkLine({
+  task,
+  onError
+}: {
+  task: PersonWorkTask
+  onError: (message: string | null) => void
+}) {
+  const { openTask } = useTaskPanel()
+  const { openDocument } = useDocumentPanel()
+  const updateTask = useUpdateTask()
+  const isSubtask = task.parent_task_id !== null
+  const done = task.status === 'done'
+
+  const changeStatus = (status: TaskStatus) => {
+    onError(null)
+    updateTask.mutate(
+      { id: task.id, patch: { status } },
+      { onError: (err) => onError(errorMessage(err)) }
+    )
+  }
+
+  return (
+    <TaskRowShell>
+      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_6.5rem] items-center gap-x-4 text-[13.5px]">
+        <span className={cn('flex min-w-0 items-baseline gap-1.5', isSubtask && 'pl-4')}>
+          {isSubtask && (
+            <span className="shrink-0 self-center text-slate-300 dark:text-slate-600" aria-hidden>
+              –
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => openTask(task.id)}
+            className={cn(
+              'truncate text-left hover:underline',
+              done && 'text-slate-400 line-through dark:text-slate-500'
+            )}
+          >
+            {task.title}
+          </button>
+          {isSubtask && (
+            <button
+              type="button"
+              onClick={() => openTask(task.parent_task_id!)}
+              title="Open the task this belongs to"
+              className="shrink-0 truncate text-[12px] text-slate-400 hover:text-primary dark:text-slate-500"
+            >
+              part of {task.parentTitle ?? '…'}
+            </button>
+          )}
+        </span>
+        <span className="whitespace-nowrap">
+          <TaskDueCell
+            status={task.status}
+            due_date={task.due_date}
+            due_confirmed_at={task.due_confirmed_at}
+          />
+        </span>
+        <span>
+          <DocChips
+            documents={task.documents}
+            onOpen={(doc) => openDocument(doc.id)}
+            onOpenAll={() => {
+              const first = task.documents[3]
+              if (first) openDocument(first.id)
+            }}
+          />
+        </span>
+        <span className="whitespace-nowrap">
+          <TaskStatusSelect
+            value={task.status}
+            disabled={updateTask.isPending}
+            onChange={changeStatus}
+          />
+        </span>
+      </div>
+    </TaskRowShell>
+  )
+}

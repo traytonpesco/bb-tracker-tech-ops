@@ -7,6 +7,11 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.15"
+  }
   graphql_public: {
     Tables: {
       [_ in never]: never
@@ -75,62 +80,84 @@ export type Database = {
           },
         ]
       }
-      initiatives: {
+      feature_requests: {
         Row: {
-          archived_at: string | null
-          color: string
+          author_id: string
+          created_at: string
+          description: string
           id: string
-          name: string
-          position: number
+          page_path: string | null
+          title: string
+          use_case: string | null
         }
         Insert: {
-          archived_at?: string | null
-          color?: string
+          author_id: string
+          created_at?: string
+          description: string
           id?: string
-          name: string
-          position?: number
+          page_path?: string | null
+          title: string
+          use_case?: string | null
         }
         Update: {
-          archived_at?: string | null
-          color?: string
+          author_id?: string
+          created_at?: string
+          description?: string
           id?: string
-          name?: string
-          position?: number
-        }
-        Relationships: []
-      }
-      priorities: {
-        Row: {
-          position: number
-          set_at: string
-          set_by: string | null
-          task_id: string
-        }
-        Insert: {
-          position: number
-          set_at?: string
-          set_by?: string | null
-          task_id: string
-        }
-        Update: {
-          position?: number
-          set_at?: string
-          set_by?: string | null
-          task_id?: string
+          page_path?: string | null
+          title?: string
+          use_case?: string | null
         }
         Relationships: [
           {
-            foreignKeyName: "priorities_set_by_fkey"
-            columns: ["set_by"]
+            foreignKeyName: "feature_requests_author_id_fkey"
+            columns: ["author_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      initiatives: {
+        Row: {
+          archived_at: string | null
+          color: string
+          due_confirmed_at: string | null
+          due_date: string | null
+          id: string
+          name: string
+          owner_id: string | null
+          position: number
+          start_date: string | null
+        }
+        Insert: {
+          archived_at?: string | null
+          color?: string
+          due_confirmed_at?: string | null
+          due_date?: string | null
+          id?: string
+          name: string
+          owner_id?: string | null
+          position?: number
+          start_date?: string | null
+        }
+        Update: {
+          archived_at?: string | null
+          color?: string
+          due_confirmed_at?: string | null
+          due_date?: string | null
+          id?: string
+          name?: string
+          owner_id?: string | null
+          position?: number
+          start_date?: string | null
+        }
+        Relationships: [
           {
-            foreignKeyName: "priorities_task_id_fkey"
-            columns: ["task_id"]
-            isOneToOne: true
-            referencedRelation: "tasks"
+            foreignKeyName: "initiatives_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -192,6 +219,48 @@ export type Database = {
           },
         ]
       }
+      task_notes: {
+        Row: {
+          author_id: string
+          body: string
+          created_at: string
+          id: string
+          task_id: string
+          updated_at: string
+        }
+        Insert: {
+          author_id: string
+          body: string
+          created_at?: string
+          id?: string
+          task_id: string
+          updated_at?: string
+        }
+        Update: {
+          author_id?: string
+          body?: string
+          created_at?: string
+          id?: string
+          task_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_notes_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_notes_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tasks: {
         Row: {
           archived_at: string | null
@@ -203,6 +272,7 @@ export type Database = {
           initiative_id: string
           notes: string
           owner_id: string | null
+          parent_task_id: string | null
           status: string
           title: string
           updated_at: string
@@ -217,6 +287,7 @@ export type Database = {
           initiative_id: string
           notes?: string
           owner_id?: string | null
+          parent_task_id?: string | null
           status?: string
           title: string
           updated_at?: string
@@ -231,6 +302,7 @@ export type Database = {
           initiative_id?: string
           notes?: string
           owner_id?: string | null
+          parent_task_id?: string | null
           status?: string
           title?: string
           updated_at?: string
@@ -255,6 +327,13 @@ export type Database = {
             columns: ["owner_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_parent_task_id_fkey"
+            columns: ["parent_task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
             referencedColumns: ["id"]
           },
         ]
@@ -400,4 +479,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-

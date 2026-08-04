@@ -1,0 +1,61 @@
+/* The slide-over's motion. Same family as the connect-* utilities in
+   styles/index.css (plan §7: hand-written keyframes with this easing, no
+   animation library) — kept beside the component because nothing else uses
+   them. The [data-state='closed'] variants are Radix's exit state, which its
+   Presence waits on before unmounting. */
+@keyframes connect-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes connect-panel-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes connect-panel-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes connect-panel-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.connect-panel-in {
+  animation: connect-panel-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.connect-panel-in[data-state='closed'] {
+  animation: connect-panel-out 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.connect-panel-fade {
+  animation: connect-panel-fade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.connect-panel-fade[data-state='closed'] {
+  animation: connect-panel-fade-out 0.2s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connect-panel-in,
+  .connect-panel-in[data-state='closed'],
+  .connect-panel-fade,
+  .connect-panel-fade[data-state='closed'] {
+    animation: none;
+  }
+}

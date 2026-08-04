@@ -1,9 +1,16 @@
 -- Local development seed. Runs after every `supabase db reset`.
 --
--- Goal: a database that makes the Snapshot worth looking at on the first load -
+-- Goal: a database that makes the overview worth looking at on the first load -
 -- every visual state the UI has to render is present here (all four statuses,
 -- overdue / due-soon / undated tasks, unassigned work, all four freshness bands,
--- a full ten-slot rank, and a task carrying more documents than fit inline).
+-- an initiative with no lead and no date, three tasks with subtasks covering the
+-- done/total spread, an attributed note thread with two authors on the blocked
+-- task, and a task carrying more documents than fit inline).
+--
+-- The equivalent statements also live in 20260804113821_initiatives_first.sql and
+-- 20260804113831_subtasks_notes_and_initiative_dates.sql, because we develop
+-- cloud-first (§5) and `supabase db push` does not re-run this file. This copy is
+-- what a from-scratch reset uses; keep the two in step.
 --
 -- The five users below are fabricated and their uuids are deterministic. This
 -- also ran once against the `bb-tracker` cloud project (2026-08-03) to give it
@@ -17,7 +24,7 @@
 --
 -- Deterministic uuid prefixes:
 --   0000... users     1000... initiatives
---   2000... tasks     3000... documents
+--   2000... tasks     3000... documents    4000... task notes
 --
 -- All five users can sign in locally with a magic link; catch the mail at
 -- http://127.0.0.1:54324. will@bright.blue is the admin.
@@ -95,21 +102,39 @@ alter table public.profiles enable trigger enforce_profiles_is_admin_guard;
 
 -- ---------------------------------------------------------------------------
 -- Initiatives (the seven from src/data/constants.js; the slug ids are dropped)
+--
+-- `position` is the ranking - there is no priorities table. Every initiative gets
+-- a lead and a commitment date except Platform & Infra, which deliberately gets
+-- neither: "this bet has nobody in charge and no date" is a state the overview
+-- has to render, and it only gets looked at if the seed produces it.
+--
+-- The confirmation timestamps cover every freshness band, including a date that
+-- is already overdue and has never been confirmed at all (Media Only).
 -- ---------------------------------------------------------------------------
 
-insert into public.initiatives (id, name, color, position) values
-  ('10000000-0000-4000-8000-000000000001', 'Long-Term Listings',    '#2563eb', 1),
-  ('10000000-0000-4000-8000-000000000002', 'Retail Media',          '#7c3aed', 2),
-  ('10000000-0000-4000-8000-000000000003', 'Exclusive Storefront',  '#0891b2', 3),
-  ('10000000-0000-4000-8000-000000000004', 'Boost My Listing',      '#db2777', 4),
-  ('10000000-0000-4000-8000-000000000005', 'Media Only',            '#ea580c', 5),
-  ('10000000-0000-4000-8000-000000000006', 'Local & Small Business','#16a34a', 6),
-  ('10000000-0000-4000-8000-000000000007', 'Platform & Infra',      '#4b5563', 7)
+insert into public.initiatives (id, name, color, position, owner_id, due_date, due_confirmed_at) values
+  ('10000000-0000-4000-8000-000000000001', 'Long-Term Listings',    '#2563eb', 1,
+   '00000000-0000-4000-8000-000000000001', current_date + 12, now() - interval '2 days'),
+  ('10000000-0000-4000-8000-000000000002', 'Retail Media',          '#7c3aed', 2,
+   '00000000-0000-4000-8000-000000000002', current_date + 29, now() - interval '19 days'),
+  ('10000000-0000-4000-8000-000000000003', 'Exclusive Storefront',  '#0891b2', 3,
+   '00000000-0000-4000-8000-000000000003', current_date + 8,  now()),
+  ('10000000-0000-4000-8000-000000000004', 'Boost My Listing',      '#db2777', 4,
+   '00000000-0000-4000-8000-000000000004', current_date + 40, now() - interval '30 days'),
+  ('10000000-0000-4000-8000-000000000005', 'Media Only',            '#ea580c', 5,
+   '00000000-0000-4000-8000-000000000005', current_date - 4,  null),
+  ('10000000-0000-4000-8000-000000000006', 'Local & Small Business','#16a34a', 6,
+   '00000000-0000-4000-8000-000000000002', current_date + 21, now() - interval '10 days'),
+  ('10000000-0000-4000-8000-000000000007', 'Platform & Infra',      '#4b5563', 7,
+   null, null, null)
 on conflict (id) do update
-  set name = excluded.name,
-      color = excluded.color,
-      position = excluded.position,
-      archived_at = null;
+  set name             = excluded.name,
+      color            = excluded.color,
+      position         = excluded.position,
+      owner_id         = excluded.owner_id,
+      due_date         = excluded.due_date,
+      due_confirmed_at = excluded.due_confirmed_at,
+      archived_at      = null;
 
 -- ---------------------------------------------------------------------------
 -- Tasks
@@ -294,25 +319,141 @@ on conflict (id) do update
       archived_at      = excluded.archived_at;
 
 -- ---------------------------------------------------------------------------
--- The ten. Exactly ten rows, positions 1-10, set by the admin.
--- Archived tasks are deliberately absent.
+-- Subtasks.
+--
+-- A separate statement on purpose, and it has to come after the one above: the
+-- enforce_task_depth trigger reads the parent row to copy its initiative, so a
+-- child inserted ahead of its parent fails outright. initiative_id is given here
+-- as the parent's own value because the trigger would overwrite anything else -
+-- silently and correctly, but it would look like the seed had been ignored.
+--
+-- Three parents, covering the three shapes the done/total column has to render:
+-- 3 of 5 under the checkout task, 1 of 3 under the blocked SSO task, 0 of 2 under
+-- bid pacing. The children repeat the top-level spread - all four statuses,
+-- overdue and undated, owned and unowned - because a subtask is the same row.
 -- ---------------------------------------------------------------------------
 
-insert into public.priorities (task_id, position, set_by, set_at) values
-  ('20000000-0000-4000-8000-000000000001',  1, '00000000-0000-4000-8000-000000000001', now() - interval '3 days'),
-  ('20000000-0000-4000-8000-000000000002',  2, '00000000-0000-4000-8000-000000000001', now() - interval '3 days'),
-  ('20000000-0000-4000-8000-000000000003',  3, '00000000-0000-4000-8000-000000000001', now() - interval '3 days'),
-  ('20000000-0000-4000-8000-000000000004',  4, '00000000-0000-4000-8000-000000000001', now() - interval '1 day'),
-  ('20000000-0000-4000-8000-000000000007',  5, '00000000-0000-4000-8000-000000000001', now() - interval '1 day'),
-  ('20000000-0000-4000-8000-000000000017',  6, '00000000-0000-4000-8000-000000000001', now() - interval '1 day'),
-  ('20000000-0000-4000-8000-000000000005',  7, '00000000-0000-4000-8000-000000000001', now() - interval '6 days'),
-  ('20000000-0000-4000-8000-000000000012',  8, '00000000-0000-4000-8000-000000000001', now() - interval '6 days'),
-  ('20000000-0000-4000-8000-000000000015',  9, '00000000-0000-4000-8000-000000000001', now() - interval '6 days'),
-  ('20000000-0000-4000-8000-000000000006', 10, '00000000-0000-4000-8000-000000000001', now() - interval '6 days')
-on conflict (task_id) do update
-  set position = excluded.position,
-      set_by   = excluded.set_by,
-      set_at   = excluded.set_at;
+insert into public.tasks (
+  id, initiative_id, parent_task_id, title, notes, owner_id, status,
+  due_date, due_confirmed_at, created_by
+) values
+  ('20000000-0000-4000-8000-000000000023', '10000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   'Cart hold and release',
+   'Ten minute hold, released on abandon. Decided 2026-07-28.',
+   '00000000-0000-4000-8000-000000000001', 'done',
+   current_date - 5, now() - interval '3 days',
+   '00000000-0000-4000-8000-000000000001'),
+
+  ('20000000-0000-4000-8000-000000000024', '10000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   'Guest checkout decision',
+   'Shipped as guest-first. Accounts are optional at the end of the flow.',
+   '00000000-0000-4000-8000-000000000003', 'done',
+   current_date - 2, now() - interval '6 days',
+   '00000000-0000-4000-8000-000000000001'),
+
+  ('20000000-0000-4000-8000-000000000025', '10000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   'Stripe webhook handling',
+   'Idempotent handler for payment_intent.succeeded and .failed.',
+   '00000000-0000-4000-8000-000000000001', 'done',
+   current_date + 1, now() - interval '1 day',
+   '00000000-0000-4000-8000-000000000001'),
+
+  ('20000000-0000-4000-8000-000000000026', '10000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   'Apple Pay and Google Pay on mobile',
+   'Wallet buttons above the card form on small screens.',
+   '00000000-0000-4000-8000-000000000005', 'doing',
+   current_date + 6, now() - interval '2 days',
+   '00000000-0000-4000-8000-000000000001'),
+
+  ('20000000-0000-4000-8000-000000000027', '10000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   'Delisted-mid-session copy',
+   'What the cart says when a listing goes away underneath it. Nobody owns this yet.',
+   null, 'todo',
+   null, null,
+   '00000000-0000-4000-8000-000000000001'),
+
+  ('20000000-0000-4000-8000-000000000028', '10000000-0000-4000-8000-000000000007',
+   '20000000-0000-4000-8000-000000000004',
+   'Fix OAuth redirect bug',
+   'Safari drops the session on the return leg.',
+   '00000000-0000-4000-8000-000000000002', 'blocked',
+   current_date, now() - interval '1 day',
+   '00000000-0000-4000-8000-000000000003'),
+
+  ('20000000-0000-4000-8000-000000000029', '10000000-0000-4000-8000-000000000007',
+   '20000000-0000-4000-8000-000000000004',
+   'Add password reset fallback',
+   'A way in for users whose IdP account is not provisioned yet.',
+   '00000000-0000-4000-8000-000000000003', 'todo',
+   current_date + 4, now() - interval '12 days',
+   '00000000-0000-4000-8000-000000000003'),
+
+  ('20000000-0000-4000-8000-000000000030', '10000000-0000-4000-8000-000000000007',
+   '20000000-0000-4000-8000-000000000004',
+   'Session expiry copy',
+   'Wording for the timeout screen. Done and reviewed.',
+   '00000000-0000-4000-8000-000000000001', 'done',
+   current_date + 6, now() - interval '2 days',
+   '00000000-0000-4000-8000-000000000003'),
+
+  ('20000000-0000-4000-8000-000000000031', '10000000-0000-4000-8000-000000000004',
+   '20000000-0000-4000-8000-000000000005',
+   'Traffic curve backfill',
+   'Trailing 28 days of hourly traffic share, per placement.',
+   '00000000-0000-4000-8000-000000000004', 'todo',
+   current_date + 8, now() - interval '20 days',
+   '00000000-0000-4000-8000-000000000004'),
+
+  ('20000000-0000-4000-8000-000000000032', '10000000-0000-4000-8000-000000000004',
+   '20000000-0000-4000-8000-000000000005',
+   'Pacing simulator',
+   'Replay a day of traffic against a candidate curve before shipping it.',
+   null, 'todo',
+   current_date + 15, null,
+   '00000000-0000-4000-8000-000000000004')
+
+on conflict (id) do update
+  set initiative_id    = excluded.initiative_id,
+      parent_task_id   = excluded.parent_task_id,
+      title            = excluded.title,
+      notes            = excluded.notes,
+      owner_id         = excluded.owner_id,
+      status           = excluded.status,
+      due_date         = excluded.due_date,
+      due_confirmed_at = excluded.due_confirmed_at,
+      created_by       = excluded.created_by,
+      archived_at      = excluded.archived_at;
+
+-- ---------------------------------------------------------------------------
+-- A note thread on the blocked task.
+--
+-- Two notes from two different people, which is the case worth seeding: with one
+-- author the thread renders correctly whether or not attribution actually works.
+-- This is also the answer to "why is this blocked" - the reason lives in the
+-- thread, not in the status enum.
+-- ---------------------------------------------------------------------------
+
+insert into public.task_notes (id, task_id, author_id, body, created_at, updated_at) values
+  ('40000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000004',
+   '00000000-0000-4000-8000-000000000002',
+   'Redirect fails on Safari only. Looks like the cookie SameSite setting on the return leg.',
+   now() - interval '2 hours', now() - interval '2 hours'),
+
+  ('40000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000004',
+   '00000000-0000-4000-8000-000000000003',
+   'Hit this too, repro on 17.4. Separately: their IT team still has not published the IdP metadata, so we are blocked on them either way.',
+   now() - interval '1 day', now() - interval '1 day')
+
+on conflict (id) do update
+  set task_id    = excluded.task_id,
+      author_id  = excluded.author_id,
+      body       = excluded.body,
+      created_at = excluded.created_at;
 
 -- ---------------------------------------------------------------------------
 -- Documents. Both formats, because the viewer renders them through two

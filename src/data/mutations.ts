@@ -8,9 +8,15 @@
 // So every mutation here ends in `.select()` (which asks for the affected rows
 // back) and routes through `requireRows`, which turns an empty result into a
 // thrown PermissionError. Do not add a write to this file that skips it.
+//
+// This bites hardest on `initiatives`, where *every* write is admin-only (plan
+// §4): a member who reaches a rename, a reorder or a lead reassignment gets a
+// silent success unless `requireRows` is in the way. Only INSERT is loud, and
+// only on `initiatives` — creating one returns a real 403.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/lib/auth'
 import { queryKeys } from './queries'
 
 export class PermissionError extends Error {
@@ -20,25 +26,12 @@ export class PermissionError extends Error {
   }
 }
 
-/** Deleting a task that holds a rank trips `priorities_task_id_fkey`. */
-export class RankedTaskError extends Error {
-  constructor() {
-    super('This task is in the top ten. Remove it from the rank before deleting it.')
-    this.name = 'RankedTaskError'
-  }
-}
-
-const FK_VIOLATION = '23503'
-
 function requireRows<T>(
   rows: T[] | null,
   error: { message: string; code?: string } | null,
   action: string
 ): T[] {
-  if (error) {
-    if (error.code === FK_VIOLATION) throw new RankedTaskError()
-    throw new Error(error.message)
-  }
+  if (error) throw new Error(error.message)
   if (!rows || rows.length === 0) throw new PermissionError(action)
   return rows
 }
@@ -55,6 +48,7 @@ export interface TaskPatch {
   due_date?: string | null
   due_confirmed_at?: string | null
   initiative_id?: string
+  parent_task_id?: string | null
   archived_at?: string | null
 }
 
@@ -69,21 +63,28 @@ export function useUpdateTask() {
         .select('id')
       return requireRows(data, error, 'change this task')[0]
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.tasks })
-      qc.invalidateQueries({ queryKey: queryKeys.archivedTasks })
-    }
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
+/**
+ * A top-level task needs `initiative_id`; a subtask needs `parent_task_id` and
+ * must **not** send `initiative_id` — `enforce_task_depth()` overwrites it from
+ * the parent, so passing one is at best ignored and at worst looks like the
+ * insert was mangled. Neither is required by the type because the two cases are
+ * exclusive and the database is the thing that knows.
+ */
 export function useCreateTask() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (task: { title: string; initiative_id: string } & TaskPatch) => {
-      const { data, error } = await supabase.from('tasks').insert(task).select('id')
+    mutationFn: async (task: { title: string } & TaskPatch) => {
+      // The generated Insert type demands `initiative_id`, which is exactly the
+      // field a subtask must leave out, so the row is asserted here instead.
+      const row = task as { title: string; initiative_id: string }
+      const { data, error } = await supabase.from('tasks').insert(row).select('id')
       return requireRows(data, error, 'create tasks')[0]
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
@@ -103,7 +104,7 @@ export function useConfirmDueDate() {
         .select('id')
       return requireRows(data, error, 'confirm this date')[0]
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
@@ -119,10 +120,7 @@ export function useArchiveTask() {
         .select('id')
       return requireRows(data, error, archived ? 'archive this task' : 'restore this task')[0]
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.tasks })
-      qc.invalidateQueries({ queryKey: queryKeys.archivedTasks })
-    }
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
@@ -133,78 +131,215 @@ export function useDeleteTask() {
       const { data, error } = await supabase.from('tasks').delete().eq('id', id).select('id')
       return requireRows(data, error, 'delete tasks')[0]
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.tasks })
-      qc.invalidateQueries({ queryKey: queryKeys.archivedTasks })
-    }
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
 // ---------------------------------------------------------------------------
-// Ranking — admin only, enforced by RLS on `priorities`
+// Initiatives — admin-only in the database, every verb
 // ---------------------------------------------------------------------------
 
-export function useSetRank() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ taskId, position }: { taskId: string; position: number }) => {
-      const { data, error } = await supabase
-        .from('priorities')
-        .upsert({ task_id: taskId, position }, { onConflict: 'task_id' })
-        .select('task_id')
-      return requireRows(data, error, 'change the priority ranking')[0]
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
-  })
+export interface InitiativePatch {
+  name?: string
+  color?: string
+  owner_id?: string | null
+  due_date?: string | null
+  due_confirmed_at?: string | null
+  archived_at?: string | null
 }
 
-export function useUnrank() {
+export function useUpdateInitiative() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (taskId: string) => {
+    mutationFn: async ({ id, patch }: { id: string; patch: InitiativePatch }) => {
       const { data, error } = await supabase
-        .from('priorities')
-        .delete()
-        .eq('task_id', taskId)
-        .select('task_id')
-      return requireRows(data, error, 'change the priority ranking')[0]
+        .from('initiatives')
+        .update(patch)
+        .eq('id', id)
+        .select('id')
+      return requireRows(data, error, 'change this initiative')[0]
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateInitiatives(qc)
   })
 }
 
 /**
- * Rewrite the whole rank in one call.
+ * Writes a clean `1..n` sequence over the ids as given.
  *
- * `position` is UNIQUE, so an in-place reorder would collide the moment two
- * rows briefly share a slot. The constraint is DEFERRABLE INITIALLY DEFERRED,
- * but PostgREST runs each request in its own transaction and an upsert of
- * overlapping positions can still conflict mid-statement — so this clears the
- * table and reinserts, which is trivially cheap at ten rows.
+ * One request per row, fired together. PostgREST can only set a different value
+ * per row via `upsert`, and an upsert here would have to carry `name` — which is
+ * `NOT NULL` — so it would either fail or make a reorder responsible for
+ * round-tripping fields it has no business touching.
  *
- * The delete is what enforces admin-only: RLS filters it to zero rows for a
- * member, and `requireRows` on the reinsert turns that into a visible refusal
- * rather than a silent no-op.
+ * No swap dance and no temporary slots: `position` has no unique constraint
+ * (plan §4), precisely so that writing the sequence straight through is legal.
+ * A member's attempt is `200 []` on every row, so `requireRows` is what turns a
+ * silently ignored drag into a visible refusal.
  */
-export function useReorderRank() {
+export function useReorderInitiatives() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (orderedTaskIds: string[]) => {
-      if (orderedTaskIds.length > 10) {
-        throw new Error('The top ten holds ten tasks. Remove one before adding another.')
-      }
-      const { error: clearError } = await supabase
-        .from('priorities')
-        .delete()
-        .in('task_id', orderedTaskIds)
-      if (clearError) throw new Error(clearError.message)
-
-      const rows = orderedTaskIds.map((task_id, i) => ({ task_id, position: i + 1 }))
-      if (rows.length === 0) return []
-      const { data, error } = await supabase.from('priorities').insert(rows).select('task_id')
-      return requireRows(data, error, 'change the priority ranking')
+    mutationFn: async (orderedIds: string[]) => {
+      await Promise.all(
+        orderedIds.map(async (id, index) => {
+          const { data, error } = await supabase
+            .from('initiatives')
+            .update({ position: index + 1 })
+            .eq('id', id)
+            .select('id')
+          return requireRows(data, error, 'reorder initiatives')[0]
+        })
+      )
+      return orderedIds
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateInitiatives(qc)
+  })
+}
+
+/**
+ * Appends at the end of the order. The tail has to be read first because
+ * `position` has no sequence behind it; two people creating at once produce a
+ * tie rather than a conflict, and ties break by name (plan §4), so the race is
+ * not worth a lock.
+ *
+ * This is the one write in the file where RLS is loud — INSERT on `initiatives`
+ * returns a real 403 for a member. The affordance should not be shown to one at
+ * all; this error path exists for the API.
+ */
+export function useCreateInitiative() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      name,
+      color,
+      owner_id
+    }: {
+      name: string
+      color?: string
+      // Optional so a new initiative can arrive with somebody accountable for it
+      // instead of being created leadless and corrected in a second pass (§11.3).
+      // Still nullable, because leadless is a legitimate state and not a mistake.
+      owner_id?: string | null
+    }) => {
+      const { data: last, error: readError } = await supabase
+        .from('initiatives')
+        .select('position')
+        .order('position', { ascending: false })
+        .limit(1)
+      if (readError) throw new Error(readError.message)
+
+      const position = (last?.[0]?.position ?? 0) + 1
+      const { data, error } = await supabase
+        .from('initiatives')
+        .insert({ name, position, ...(color ? { color } : {}), ...(owner_id ? { owner_id } : {}) })
+        .select('id')
+      return requireRows(data, error, 'create initiatives')[0]
+    },
+    onSettled: () => invalidateInitiatives(qc)
+  })
+}
+
+export function useConfirmInitiativeDueDate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase
+        .from('initiatives')
+        .update({ due_confirmed_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('id')
+      return requireRows(data, error, 'confirm this date')[0]
+    },
+    onSettled: () => invalidateInitiatives(qc)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Notes
+// ---------------------------------------------------------------------------
+
+/**
+ * `author_id` comes from the session, not from a caller's argument, and the
+ * database checks it (`with check (author_id = auth.uid())`). Sending it is not
+ * the app deciding who wrote the note — it is the app stating a claim the
+ * database refuses if it is false. Attribution is the whole point of this table
+ * (plan §4), so it must not be a value a caller can choose.
+ */
+export function useAddNote() {
+  const qc = useQueryClient()
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: async ({ taskId, body }: { taskId: string; body: string }) => {
+      if (!user) throw new PermissionError('post notes')
+      const { data, error } = await supabase
+        .from('task_notes')
+        .insert({ task_id: taskId, author_id: user.id, body })
+        .select('id, task_id')
+      return requireRows(data, error, 'post notes')[0]
+    },
+    onSettled: (row, _error, variables) => {
+      qc.invalidateQueries({ queryKey: queryKeys.notes(row?.task_id ?? variables.taskId) })
+    }
+  })
+}
+
+/** Only the author may edit; for anyone else the policy makes this `200 []`. */
+export function useUpdateNote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: string }) => {
+      const { data, error } = await supabase
+        .from('task_notes')
+        .update({ body })
+        .eq('id', id)
+        .select('id, task_id')
+      return requireRows(data, error, 'edit this note')[0]
+    },
+    onSettled: (row) => invalidateNote(qc, row?.task_id)
+  })
+}
+
+export function useDeleteNote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase
+        .from('task_notes')
+        .delete()
+        .eq('id', id)
+        .select('id, task_id')
+      return requireRows(data, error, 'delete this note')[0]
+    },
+    onSettled: (row) => invalidateNote(qc, row?.task_id)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Feature requests
+// ---------------------------------------------------------------------------
+
+export function useSubmitFeatureRequest() {
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: async (input: {
+      title: string
+      description: string
+      use_case?: string | null
+      page_path?: string | null
+    }) => {
+      if (!user) throw new PermissionError('submit feature requests')
+      const { data, error } = await supabase
+        .from('feature_requests')
+        .insert({
+          author_id: user.id,
+          title: input.title,
+          description: input.description,
+          use_case: input.use_case?.trim() || null,
+          page_path: input.page_path ?? null
+        })
+        .select('id')
+      return requireRows(data, error, 'submit feature requests')[0]
+    }
   })
 }
 
@@ -222,7 +357,7 @@ export function useAttachDocument() {
         .select('task_id')
       return requireRows(data, error, 'attach documents')[0]
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
@@ -238,7 +373,7 @@ export function useDetachDocument() {
         .select('task_id')
       return requireRows(data, error, 'detach documents')[0]
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks })
+    onSettled: () => invalidateTasks(qc)
   })
 }
 
@@ -263,7 +398,29 @@ export function useSaveDocument() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: queryKeys.documents })
-      qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      invalidateTasks(qc)
     }
   })
+}
+
+// ---------------------------------------------------------------------------
+
+type Client = ReturnType<typeof useQueryClient>
+
+// A task change can move a progress bar or a risk count, so the overview goes
+// with it. `queryKeys.tasks` is the prefix of the per-initiative and single-task
+// keys, and `archivedTasks` sits under it too.
+function invalidateTasks(qc: Client) {
+  qc.invalidateQueries({ queryKey: queryKeys.tasks })
+  qc.invalidateQueries({ queryKey: queryKeys.overview })
+}
+
+// `queryKeys.overview` is nested under `queryKeys.initiatives`, so one
+// invalidation covers the pickers, the `/` table and every `/i/:id` header.
+function invalidateInitiatives(qc: Client) {
+  qc.invalidateQueries({ queryKey: queryKeys.initiatives })
+}
+
+function invalidateNote(qc: Client, taskId: string | undefined) {
+  if (taskId) qc.invalidateQueries({ queryKey: queryKeys.notes(taskId) })
 }

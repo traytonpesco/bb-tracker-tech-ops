@@ -84,6 +84,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /**
+   * GoTrue's own wording is written for whoever configured the project, not for
+   * whoever is trying to get in. `shouldCreateUser: false` plus an address that
+   * is not seeded answers "Signups not allowed for otp" — which a colleague
+   * reads as "this app is refusing me" when the real meaning is "you typed an
+   * address that is not on the team." That distinction matters here because the
+   * seed roster and the live roster have already drifted once (the admin was
+   * seeded as will@bright.blue and lives at will@secretlab.com), so entering a
+   * plausible-but-wrong work address is the likely first attempt, not an edge
+   * case.
+   */
+  const loginErrorMessage = (error: { message: string; status?: number }) => {
+    const message = error.message.toLowerCase()
+    if (/signups? not allowed|user not found/.test(message)) {
+      return 'That address is not on the team yet. Check for a typo, or ask an admin to add you.'
+    }
+    if (error.status === 429 || /rate limit|too many/.test(message)) {
+      return 'Too many links requested. Wait a minute, then try again.'
+    }
+    return error.message
+  }
+
   const signInWithOtp = async (email: string) => {
     const { error } = await supabase.auth.signInWithOtp({
       email,
@@ -98,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         emailRedirectTo: window.location.origin
       }
     })
-    return { error: error?.message ?? null }
+    return { error: error ? loginErrorMessage(error) : null }
   }
 
   const signOut = async () => {

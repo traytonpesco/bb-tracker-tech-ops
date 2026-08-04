@@ -99,6 +99,17 @@
     to { opacity: 1; }
   }
 
+  @keyframes connect-slide-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(28px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
   @keyframes connect-pop-in {
     0% {
       opacity: 0;
@@ -112,6 +123,14 @@
 
   .connect-rise {
     animation: connect-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .connect-fade-in {
+    animation: connect-fade-in 0.15s ease-out both;
+  }
+
+  .connect-slide-in-right {
+    animation: connect-slide-in-right 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .connect-slide-in-sidebar {
@@ -140,7 +159,9 @@
   @media (prefers-reduced-motion: reduce) {
     .connect-rise,
     .connect-pop,
-    .connect-slide-in-sidebar {
+    .connect-slide-in-sidebar,
+    .connect-fade-in,
+    .connect-slide-in-right {
       animation: none;
     }
     .connect-mesh-a,

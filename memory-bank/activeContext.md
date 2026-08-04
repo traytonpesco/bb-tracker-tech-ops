@@ -1,52 +1,98 @@
 # Active Context
 
-_Last updated: 2026-08-03, end of the first build session. See
-`memory-bank/plan_v2_snapshot.md` for the spec being executed._
+_Last updated: 2026-08-04, after production-polish session (documents, timeline,
+feature requests, drag-to-link). **Start with `INVARIANTS.md`** — one page, every
+rule that constrains a change. Then **`plan_v2_snapshot.md` §8** for the five
+customer journeys and their wireframes (the spec) and **§11** for the timeline,
+the person lens and the lead picker. This file is the status and the decision
+log._
 
 ## Current focus
 **Product reset.** The app reproduced Odoo's clunk (two overlapping lifecycles,
-five views, 17-field tasks) instead of replacing it. v2 narrows it to three
-questions answered on one screen: who is working on what, when it will be done,
-and what the top priorities are. Direction is set in `plan_v2_snapshot.md`.
+five views, 17-field tasks) instead of replacing it. v2 answers three questions —
+who is working on what, when it will be done, what the priorities are — plus fast
+document access, and deletes everything else.
+
+"One screen" is retired. The MVP is **two screens and a slide-over**: `/` for the
+ranked initiatives, `/i/:id` for the tasks inside one, and the task slide-over for
+subtasks, documents and the note thread. Each screen answers its questions
+completely and holds nothing else. See §8.
 
 ## Where the build actually is
 
-Phases 0, 2, 4, 5 are done, 3 and 6 are partial, and **Phase 1 (demolition) was
-skipped and is now half-finished on a branch.** Phase 7 ran early and out of
-order: the cloud project exists because it was the cheapest way to answer "can
-we just put the mock data somewhere shared", so the plan's "no cloud until
-Phase 7" rule is spent. That is fine, but it means the local stack is no longer
-the only source of truth and the two can drift.
+**Rewritten 2026-08-04.** The demolition is finished, seven migrations exist (six
+core + `feature_requests`), and the MVP routes are on screen with a green build.
+Phase 7 ran early: the cloud project is the dev database and `.env` points at it.
+**Do not run `supabase start` or Docker** — see §5 in the plan (cloud-first, locked
+2026-08-04).
 
 | Phase | State |
 |---|---|
-| 0 Local foundation | Done |
-| 1 Demolition | **Half done, uncommitted branch — see below** |
-| 2 Snapshot | Done |
-| 3 Editing | Slide-over done; initiative board on the new model not built |
-| 4 Ranking | Done |
-| 5 Documents | Attach, chips, viewer done; no docs index or search |
-| 6 Dates | Freshness done; calendar ported but **not wired into the app** |
-| 7 Go live | Cloud DB, auth config done; Vercel env, Resend, real roster left |
-| 8 Email | Not started |
+| 0 Foundation | Done (cloud-linked; local Docker not required) |
+| 1 Demolition | **Done** — `snapshot/` deleted, `App.jsx`/`main.jsx` replaced |
+| 2 Snapshot | Superseded and deleted; replaced by `/` on the initiative model |
+| 3 Editing | Slide-over with subtasks and the note thread — audited, Escape fixed |
+| 4 Ranking | Rebuilt against initiatives: admin drag on `/`, no cap, no `priorities` |
+| 5 Documents | Attach, chips, viewer, `/docs`, sidebar folder, drag-to-link, create-from-folder — **done** |
+| 6 Dates | Freshness done on tasks **and** initiatives; calendar still unwired |
+| 7 Go live | Cloud DB and auth config done; **SMTP + Vercel + roster remain blockers** |
+| 8 Email | Not started (Resend wiring in `config.toml` + Supabase config push) |
+| 11 Additions | **Done** — timeline on `/`, person lens, lead picker; browser-verified |
 
-Not built at all, and all of §7 assumes them: **routing** (navigation is a
-`useState`, so nothing is linkable), `/archive`, `/docs`, `/people`, and the
-per-initiative board.
+Routing exists now (`react-router-dom`), so everything is linkable. §11 is built:
+the `Table | Timeline` toggle on `/`, `/who/:personId` (+ `/who/me`), the `PEOPLE`
+sidebar section, the transient `?owner=` scope, and the admin `LeadPicker` in
+three places. Still not built: `/archive`, `/people`, `/calendar` (the component
+exists but is wired to no route), and phase 8.
+
+## Verification (added 2026-08-04)
+
+Two harnesses, both re-runnable, wired up as `npm run verify:rls`,
+`npm run verify:ui`, and `npm run verify` for everything including typecheck and
+build. Both need `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+`SUPABASE_SERVICE_ROLE_KEY`; **neither creates an account or sets a password.**
+Sessions come from the admin API's magic-link generator and are injected into
+`localStorage` before first paint, which is the same state as clicking a link in
+an inbox — so a real admin *and* a real member can be driven without weakening
+`enable_signup = false`.
+
+- **`scripts/verify-rls.mjs`** — 23 checks. The admin gate holds against a real
+  member token, including the escalation path (see §6 in the plan). Includes
+  `feature_requests` submit + forgery block.
+- **`scripts/verify-ui.mjs`** — 35 checks in headless Chrome: Bob's three-click
+  diagnosis, the landing rule in both directions, the avatar-navigates /
+  chevron-edits split, lead assign **and** unassign asserted against the
+  database, keyboard reordering, the person lens, the `?owner=` scope's
+  non-persistence, dark mode, and a member seeing no editing affordance. It
+  restores the original ranking afterwards, so a run never leaves the product
+  reordered.
+
+**Two real defects were only visible in the browser**, and both are the kind a
+clean build cannot catch:
+
+1. **Escape did not close the task slide-over.** The panel calls
+   `preventDefault()` in Radix's `onEscapeKeyDown` so a non-modal dialog is not
+   dismissed out from under the DocumentViewer — and its own window listener then
+   skipped `onClose()` because `defaultPrevented` was true, not knowing the
+   preventer was itself. Fixed by comparing event *identity*, not the flag. The
+   close button always worked, which is why it survived review.
+2. **A subtask on the person lens showed `part of …`** — the self-join embed
+   `parent:tasks!parent_task_id(...)` resolves to the *children* direction and
+   returns `[]` instead of erroring. See the gotcha in `INVARIANTS.md`.
+
+The lesson worth keeping: both bugs sat behind assertions that only checked for
+the absence of an error. **Assert on a value you expect back.** An early version
+of the UI harness also "passed" a slide-over check against `aside`, which matched
+the sidebar — a test that passes for the wrong reason is worse than one that
+fails.
 
 ## Cloud project (added 2026-08-03)
 
 `bb-tracker`, ref `agrllejcrhkppakblsww`, us-east-1, Postgres 17.
 
-- Schema and seed are byte-identical to local, verified by digesting columns,
-  constraints, policies, triggers, function bodies, grants and the realtime
-  publication on both sides. The only difference is that cloud's default
-  privileges grant `service_role` EXECUTE on the trigger functions; it is inert
-  and was deliberately left alone.
-- Migration history is reconciled. The three migrations were first applied
-  through the Supabase MCP, which recorded them under the timestamps they *ran*
-  rather than the filenames, so `db push` would have replayed them. Repaired
-  with `supabase migration repair`; local and remote now list identically.
+- Schema and seed were verified against local once during setup; **cloud is now
+  the source of truth.** Migration history is reconciled (`supabase migration
+  repair`). Apply new migrations with `supabase db push` only — no Docker.
 - **Public signup is closed and was verified by attacking it** — `/signup`
   returns 422 `signup_disabled`, and `anon` gets `permission denied` on both
   `tasks` and `is_admin()` over HTTP.
@@ -56,6 +102,30 @@ per-initiative board.
   it prints before accepting it, every time.
 - `site_url` is `http://localhost:5173`. **This must change before Vercel**, with
   the production URL added to `additional_redirect_urls`.
+- **Email delivery is the real go-live blocker, and Supabase cannot be the answer
+  (established 2026-08-04).** No custom SMTP is configured — the
+  `[auth.email.smtp]` block in `config.toml` is entirely commented out — so the
+  project is on Supabase's built-in sender, which per
+  [their docs](https://supabase.com/docs/guides/auth/auth-smtp) "will refuse to
+  deliver messages to addresses that are not part of the project's team" and "is
+  not meant for production use". Confirmed live: the admin receives links because
+  `will@secretlab.com` is on the Supabase org team; `priya@` and `jordan@` have
+  never had a token issued or signed in once.
+  - Adding teammates to the Supabase **org** would make the built-in sender reach
+    them, and it is tempting because it needs no code. **Do not do this.** Org
+    membership grants dashboard access to the project — keys, logs, the SQL
+    editor — so it would hand every tracker user the crown jewels in exchange for
+    a login email, and the hourly cap is a handful of messages project-wide
+    anyway. The gate this whole app builds on is `profiles.is_admin`; org
+    membership routes straight around it.
+  - Custom SMTP is the only real path: it delivers to every address, starts at 30
+    messages/hour (adjustable), and lets mail come from a bright.blue domain.
+- **Running the verification harnesses invalidates outstanding magic links.**
+  GoTrue keeps one token per user per type, so `generateLink` supersedes whatever
+  is unopened in that person's inbox and `verifyOtp` consumes it. A human who
+  clicks an older link then sees "Email link is invalid or has expired" and
+  reasonably reports the product as broken. This already happened once. Warn
+  before running, or request a fresh link afterwards.
 - The admin is `will@secretlab.com` — the seeded `will@bright.blue` was a
   fabricated address at a domain whose mailboxes do not exist. The remaining
   four seeded users are still fake `@bright.blue` identities and are placeholders
@@ -64,47 +134,158 @@ per-initiative board.
   Supabase's built-in sender, which only delivers to members of the Supabase
   org and caps at a couple per hour. Resend is still required before anyone
   else can log in.
-- `.env` points at **cloud**, not local; local values are commented out in the
-  same file. Anything done in the dev server now edits shared data.
+- `.env` points at **cloud**. Local Supabase URLs are commented out — leave them
+  that way. **`supabase start` is not part of the workflow.**
 
-## Picking up the demolition
+## The demolition is finished (closed out 2026-08-04)
 
-`main` (`f498055`) is complete and runnable. The branch `feat/v2-demolition`
-holds a **deliberately broken** commit: the 27 deletions landed, the rewrites
-did not, and `App.jsx` still imports files that no longer exist. It will not
-build. Remaining, in order:
+`main` (`f498055`) is the last complete pre-v2 commit and is where deleted
+components are recoverable from. `feat/v2-demolition` no longer holds a broken
+tree: `docFile.ts` owns its own download implementation, `App.jsx` and `main.jsx`
+are replaced by `App.tsx`/`main.tsx` on a real router, and the old sidebar is
+replaced by `layout/Sidebar.tsx` plus `layout/SidebarTree.tsx`.
 
-1. Finish `docFile.ts` — it still imports `downloadDoc` from `utils/format`,
-   which was trimmed to just `initials`/`avatarColor` for `Avatar`. Move the
-   download implementation into `docFile.ts` and drop the old-shape adapter.
-2. Rewrite `App.jsx` (627 lines, mostly dead) around Snapshot + calendar +
-   slide-over + doc viewer.
-3. Replace `Sidebar.jsx` with a simplified version — the initiative/project/PRD
-   tree it renders is gone.
-4. Wire `components/calendar/CalendarView.tsx`, which has never been rendered.
-5. Add a minimal `/archive`. The slide-over can archive *and* restore, but an
-   archived task vanishes from the Snapshot, so today archiving is a one-way
-   trap. `useArchivedTasks()` already exists.
+Two items from the old demolition list are still open and are **not** blockers:
 
-`Board.jsx` and `TaskCard.jsx` were deleted rather than kept as §3 says: both
-depend on `optionsStore`/`constants` and the fields v2 removed, so keeping them
-would have meant rewriting them for a screen nobody has built. They are
-recoverable from `f498055` when the initiative board gets built.
+- **`CalendarView.tsx` is still wired to no route.** `/calendar` is deferred in
+  §7. Its two references to the deleted task rank were fixed minimally so the file
+  typechecks; it has not been ported.
+- **`/archive` does not exist.** The slide-over can archive *and* restore, but an
+  archived task vanishes from `/i/:id`, so archiving is still a one-way trap from
+  the UI's point of view. `useArchivedTasks()` already exists for whoever builds it.
 
-UI polish is the user's own work, on a branch off the finished demolition.
+`Board.jsx` and `TaskCard.jsx` were deleted rather than kept as §3 said, because
+both depended on `optionsStore`/`constants` and the fields v2 removed. §8 then
+settled that `/i/:id` is a table rather than a kanban, so nothing is waiting on
+them; they stay recoverable from `f498055` if a board view ever returns as a
+toggle.
+
+## Decided 2026-08-03: the product is initiatives-first
+
+Two revisions in one session, both written up in `plan_v2_snapshot.md` §2, which
+was rewritten twice and now carries a "second pass" banner. Anything elsewhere
+in that document describing a ten-slot **task** rank, an `EVERYTHING ELSE`
+section, or task rows on `/` is superseded — §4's SQL and §9's phases in
+particular still describe the old model.
+
+The shape:
+
+- **`/` shows initiatives only.** Rank, lead, progress, at-risk count. No tasks,
+  no filter, no toggle. Leadership wants which bets matter, how far along, and
+  who is accountable — nothing else.
+- **`/i/:id` shows the tasks** in one initiative, with owner, date, freshness and
+  doc chips.
+- **Ranking is an admin ordering of all initiatives, uncapped.**
+  `initiatives.position` already exists and the seed sets 1-7.
+- **Initiatives get a lead** — `initiatives.owner_id`, nullable. Distinct role
+  from task owner: accountable for the initiative, not doing the work.
+- **Progress is derived**, tasks done ÷ total. There must never be a typed
+  percentage field; that is the `percentDone` mistake the demolition removed.
+- **Inner task rank: agreed, deferred.** Owner-or-admin holds it, build it when
+  an initiative passes ~8-10 open tasks. Until then, due-date order.
+
+This lands **after** the demolition. It rewrites the Snapshot and the branch has
+to build again first.
+
+Work it implies:
+
+- A fourth migration: **drop `public.priorities`**, add `initiatives.owner_id`,
+  make all writes to `initiatives` admin-only. Dropping the table also retires
+  the `ON DELETE RESTRICT` on `priorities.task_id` and the cascade-delete hole
+  it guarded — both were properties of a table that stops existing. Re-read
+  `20260803212830_security_fixes.sql` first so nothing else in there is lost.
+- Seed: drop the `priorities` insert, set a lead on each initiative, and leave
+  at least one without a lead so the empty state is exercised.
+- Frontend: the ranking module (`useRankedTasks`, the drag handler, the ten-slot
+  cap, the forced-removal interaction) is rewritten against initiatives.
+- **Routing is now mandatory, not optional.** "Click an initiative" requires a
+  real route, and navigation is still a `useState`. This has to be solved as
+  part of the demolition rather than after it.
+
+## Settled 2026-08-03 (second session)
+
+Three things that were open this morning are now decided.
+
+- **The IC gets a `/my-work` route.** _(Superseded twice — §8's landing rule, then
+  §11.2's `/who/me`. Kept as the decision log.)_ Their open tasks across every initiative,
+  in one flat list. Not a strip under the overview and not an accepted extra
+  click. This is the answer to the §2 cost — `/` went up an altitude to serve
+  leadership, and `/my-work` is what gives that altitude back to the person
+  doing the work. Three screens now, not two: `/`, `/my-work`, `/i/:id`.
+- **The ten-slot task rank is deleted, code and all.** Not moved inside an
+  initiative, not kept alongside the overview. `TheTen`, `EverythingElse`,
+  `PromoteDialog`, `useScope`, `rankedTasks`, `useReorderRank`, `useUnrank` and
+  the `priorities` table all go. This throws away working code from Phases 2
+  and 4 — recorded plainly because it is the real cost of the revision, and
+  because the components are recoverable from `f498055` if the call is reversed.
+- **Re-plan before repairing the build.** The branch does not build either way,
+  so repairing it against a model that is about to change would be paid for
+  twice. The plan is reconciled first, then `App.jsx` is rewritten once, against
+  the final shape.
+
+## The walkthrough landed — `plan_v2_snapshot.md` §8 is now the spec
+
+The customer walkthrough arrived the same session and **§8 is rewritten as five
+customer journeys with an ASCII wireframe per screen.** Read that section first;
+where §2 or §7 disagrees with a §8 wireframe, §8 wins and the other section is
+marked as superseded. The wireframes are a reference for building, not an asset to
+convert — nobody exports them.
+
+The cast: **Bob**, admin, runs a revenue-automation project with a sales team and a
+dev team under it. **A dev lead** who owns initiative #3 and lives inside it. **An
+engineer** working a task alongside one teammate.
+
+Five things the walkthrough added that the plan did not have:
+
+1. **Subtasks — a third tier.** This overrides §2's "not up for debate: arbitrary
+   depth." Bounded: exactly three tiers, `enforce_task_depth()` makes a fourth a
+   Postgres error, and the third tier gets **no route** — subtasks expand inline
+   and edit in the parent's slide-over.
+2. **`initiatives.due_date` + `due_confirmed_at`.** The overview row shows when the
+   initiative is due. Typed, not derived, because a deadline is a commitment — but
+   paired with a freshness dot so a stale one reads as stale.
+3. **Attributed note threads.** New `task_notes` table. `tasks.notes` stays as the
+   description; the thread is separate, because "see who added what notes" cannot
+   be answered by one overwritable field. Authors can edit only their own.
+4. **Doc chips on the initiative row**, not just on tasks. No schema change —
+   `documents.initiative_id` already exists.
+5. **The collapsible sidebar tree.** 248px expanded to a 36px tab, showing
+   initiative → task → subtask plus a documents node. Cloud's `SideNav` collapse
+   mechanism ports directly. MVP, not polish — the tree is what keeps the
+   drill-down from being a maze.
+
+Decisions the walkthrough settled:
+
+- **`/i/:id` is a table, not a kanban.** Bob arrives asking what the holdup is, and
+  a kanban cannot show subtasks legibly. A board can come back later as a toggle.
+- **Landing depends on what you lead.** Lead exactly one initiative and you land on
+  it; otherwise you land on `/`. Derived from `owner_id`, no preference needed.
+- **`/my-work` is off the MVP.** Settled that morning, then no journey needed it.
+  Kept in §7 as post-MVP rather than deleted. **Superseded 2026-08-04: deleted
+  outright, replaced by `/who/me` — see §11.2 and the section at the foot of this
+  file.**
+- **MVP is four routes**: `/login`, `/`, `/i/:id`, `/docs`, plus the slide-over.
+  `/calendar`, `/archive`, `/my-work` and `/people` are deferred. **Now five —
+  §11.2 adds `/who/:personId`, and `/my-work` is gone rather than deferred.**
+- **Progress counts top-level tasks only**, so a task with nine subtasks cannot
+  drown out eight sibling tasks.
+
+One ambiguity to confirm with the user: the walkthrough said documents should be
+shareable between teammates but "I don't think we need to share with it though."
+Read as **in-app sharing only, no public links**. §8 Journey 4 records it as
+needing confirmation.
 
 Locked: Supabase Auth magic link, real Postgres tables with RLS (no more JSON
-blobs), admin/member with ranking as the sole privileged verb, priority as a
-10-slot stack rank rather than a label, two tiers (Initiative → Task — the Board
-tier is deleted), exactly one owner per task (no watchers), **many documents per
-task**, email notifications last, aggressive deletion of everything not serving
-the three questions.
+blobs), admin/member with **ranking initiatives** as the sole privileged verb,
+three tiers (Initiative → Task → Subtask — the Board tier is deleted and the
+subtask tier is capped in the database), exactly one owner per
+task (no watchers), **many documents per task**, email notifications last,
+aggressive deletion of everything not serving the three questions.
 
-**Build locally first.** The whole app is developed against a local Supabase
-stack in Docker (`supabase start`, with Inbucket catching magic-link emails).
-Schema lives in `supabase/migrations/`. No cloud project exists until Phase 7,
-which is `supabase link && supabase db push` — the same SQL, unmodified. SQLite
-was considered and rejected: no RLS, and RLS is what enforces admin-only ranking.
+**Develop against cloud.** Schema lives in `supabase/migrations/`. Write a
+migration, `supabase db push`, `npm run dev`. No Docker, no `supabase start`.
+Optional local sandbox only if you explicitly need to iterate without touching
+cloud — see plan §5. SQLite was rejected: no RLS.
 
 **Kept, against the first draft:** the calendar view. Ported to due-dates-only
 (no `startDate`), with owner avatars and freshness dots so it speaks the same
@@ -178,7 +359,171 @@ out to be unverifiable rather than unverified: there was no Supabase project.
   `${init}::general` id migration, and the `hidden: true` tombstone rows. All of
   July's Update 3, deliberately discarded along with the tier itself.
 
+## Built 2026-08-04 — the MVP is on screen and the build is green
+
+The whole "Next steps" list below this heading in the previous revision is done.
+`npm run build` and `npx tsc --noEmit -p tsconfig.app.json` are both clean, and
+`npm run dev` serves the app on `:5173`.
+
+What landed, in the order it landed:
+
+- **Fourth migration** `20260804113821_initiatives_first.sql` — dropped
+  `priorities`, added `initiatives.owner_id` (the lead) with an index, made every
+  write to `initiatives` admin-only. Seeded leads on six of seven initiatives and
+  left one deliberately without.
+- **Fifth migration** `20260804113831_subtasks_notes_and_initiative_dates.sql` —
+  `tasks.parent_task_id` with `enforce_task_depth()`, `initiatives.due_date` /
+  `due_confirmed_at`, and `task_notes` with author-only update/delete plus its own
+  explicit revoke-then-grant block. **The depth stop was proven, not assumed**: a
+  rolled-back probe confirmed a subtask under a subtask raises, demoting a parent
+  with children raises, self-parenting raises, and a legal subtask inserts with its
+  `initiative_id` rewritten from the parent.
+- Both pushed to cloud with `supabase db push`; `src/lib/database.types.ts`
+  regenerated from the linked project. Two deviations from the plan's DDL, both
+  argued in the migration files: `enforce_task_depth()` got `set search_path =
+  public` to match every other function here, and `task_notes_update_own` got a
+  `WITH CHECK` as well as its `USING`, because `USING` alone lets an author hand a
+  note to a colleague by rewriting `author_id`.
+- **The superseded rank code is gone** — the whole `src/components/snapshot/`
+  directory, plus `rankedTasks`, `useSetRank`, `useUnrank`, `useReorderRank` and
+  `RankedTaskError`. Recoverable from `f498055`.
+- **Router, data layer and shell rewritten.** `App.jsx` and `main.jsx` are gone,
+  replaced by `App.tsx` / `main.tsx` on `react-router-dom`. `queries.ts` is
+  initiatives-first; `derive.ts` is new and holds `isAtRisk` / `progressOf` so `/`,
+  `/i/:id` and the sidebar cannot drift apart. The landing rule is a
+  **once-per-session** redirect keyed to the user id, not a rule on `/`, so an
+  admin can navigate to the overview and stay there.
+- **`/` and `/i/:id` built** to §8 Journeys 1 and 2 — the seven-column ranked table
+  with admin drag-to-rank, and the task table with inline subtask expansion.
+- **The slide-over, the sidebar tree and `/docs`** were built by three agents that
+  were interrupted before reporting. Their files are on disk and typecheck clean;
+  an audit pass against §8 Journeys 4, 5 and Wireframe 0 is the open item.
+
+## Shipped 2026-08-04 — production polish (this session)
+
+Features added after §11 browser verification. Build is green; several were
+exercised manually on `:5173`.
+
+### Feature requests (user feedback inbox)
+
+- **UI:** fixed bottom-right **Feature request** button → dialog on every
+  authenticated screen (`FeatureRequestWidget` in `App.tsx`).
+- **Fields:** title (required), description (required), use case (optional),
+  `page_path` (auto-captured from the router), `author_id` + `created_at`.
+- **Backend:** migration `20260804141728_feature_requests.sql` — append-only for
+  members (insert + read own row so `requireRows` works); admins see the full
+  queue via RLS. **No in-app admin UI** — review in Supabase Table Editor →
+  `feature_requests`, sort by `created_at desc`.
+- **Out of product scope** (does not answer the three core questions) but
+  intentionally shipped as a lightweight feedback pipe.
+
+### Documents — create and link
+
+- **`NewDocumentDialog`** — shared create form used from the sidebar Documents
+  **+** button, `/docs` **New document**, and the task panel **New**. Fields:
+  title, format (md/html), initiative, body. **Add file** opens the system file
+  picker and loads `.md`, `.html`, or plain text (format and title inferred from
+  the filename when empty).
+- **Sidebar Documents folder** — always visible per initiative (even when empty).
+- **Drag to link** — sidebar doc rows are draggable; drop onto a task in the
+  sidebar tree or an initiative table row to attach (`application/x-bbct-doc`,
+  payload `{ docId, initiativeId }`). Cross-initiative drops refused.
+  Code: `docDrag.ts`, `useDocDropTarget.ts`.
+
+### Timeline header polish (§11.1)
+
+- **Month zoom:** second row shows week-start labels, not every day number; today's
+  week highlighted in primary.
+- **Quarter zoom:** second row is sparse — only the month containing today shows the
+  date; no truncated week labels.
+- **Week zoom:** per-day columns with weekday + date (unchanged).
+- **Bar avatar:** lead avatar vertically centered inside the initiative bar.
+
 ## Next steps
-Execute `plan_v2_snapshot.md` starting at Phase 0 (create the Supabase project,
-apply the schema, wire auth, set the Vercel env vars). Nothing else can be
-verified until the backend exists.
+
+**MVP feature work from the plan is done.** What remains is go-live infrastructure
+and deferred routes — not blockers for merging code, but blockers for *users
+logging in*.
+
+### Before production (required)
+
+1. **Custom SMTP (Resend)** — see §Cloud project above. Without it, only Supabase
+   org members receive magic links.
+2. **Auth redirect URLs** — set `site_url` to the Vercel production URL; keep
+   `http://localhost:5173` in `additional_redirect_urls` for local dev.
+3. **Vercel env** — `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (never the
+   service role key).
+4. **Cloud migrations** — all seven migrations on `agrllejcrhkppakblsww`, including
+   `20260804141728_feature_requests.sql` (`supabase db push`).
+5. **Real roster** — replace seeded `@bright.blue` placeholders; confirm `is_admin`.
+6. **Verification pass** — `npm run verify` (needs service role key in `.env`).
+   Warn teammates: running the harness invalidates outstanding magic links.
+
+### Deferred (not required for first production cut)
+
+- **`/archive`** — archive works in the slide-over; no list/restore route yet.
+- **`/calendar`** — component exists, no route.
+- **Document archive** — no soft-delete mutation from the UI yet.
+- **Feature-request triage UI** — manual in Supabase for now.
+
+### Merge / deploy checklist
+
+- [ ] All migrations applied on cloud
+- [ ] Resend SMTP live; a non-org `@bright.blue` address receives a magic link
+- [ ] `site_url` + redirect URLs updated for production domain
+- [ ] Vercel env vars set; production build succeeds
+- [ ] `npm run verify` green (or harnesses run once before deploy)
+- [ ] Merge `feat/v2-demolition` → `main`; deploy Vercel from `main`
+
+## Next steps (superseded 2026-08-04)
+
+1. ~~Finish audit of slide-over, sidebar tree, `/docs`~~ — done.
+2. ~~Sixth migration (`initiatives.start_date`)~~ — `20260804124727_…sql`.
+3. ~~Timeline on `/`~~ — shipped §11.1; header polish this session.
+4. ~~Person lens + lead picker~~ — shipped §11.2–11.3.
+5. Deferred routes: `/calendar`, `/archive`, `/people`.
+6. Phase 7: Vercel, `site_url`, Resend, real roster.
+
+## Requested 2026-08-04 — two additions, both written up in §11
+
+- **A timeline (Gantt) on `/`**, from a supplied reference image. It reverses §3's
+  deletion of `startDate` for **`initiatives` only** — the reason that field was
+  killed is per-row maintenance load, which does not reach seven admin-owned
+  initiatives the way it reaches twenty-two tasks. Tasks stay single-date markers,
+  drawn the way the reference draws milestones. **No dependency arrows** — those
+  need a real `task_dependencies` table, not the free-text column §3 deleted. The
+  bar's fill is derived progress; the reference's `%` column is the `percentDone`
+  field this rewrite removed and must not come back.
+- **Filtering work by person.** The answer is that **the avatar is the control**,
+  not a filter bar — §3 deleted the filter bar and it stays deleted. Every avatar
+  in the app links to `/who/:personId`, a lens on one person's work across every
+  initiative with subtasks included; `/who/me` is the stable "my tasks" link; the
+  sidebar gains a `PEOPLE` section; and `/i/:id` accepts a transient, linkable but
+  unpersisted `?owner=` scope.
+- **This deletes `/my-work` rather than deferring it.** `/who/me` is that screen
+  and also answers "what is my teammate on", so shipping both would ship the same
+  query twice.
+- **The cost, recorded:** MVP goes from four routes to five, and `/` now has one
+  toggle where §2 and §8 both said it had none. The risk to watch is the person
+  lens becoming the only screen anybody reads, which would quietly undo §2's
+  initiative altitude.
+
+### And a gap the built app exposed: no way to assign a lead (§11.3)
+
+Spotted by the user in the running app. `initiatives.owner_id` exists, the LEAD
+column renders in two places, `useUpdateInitiative` already accepts `owner_id` — and
+**nothing anywhere can set it.** This is a hole in the plan, not only in the code:
+§2 argues initiatives have a lead and makes the column nullable *so that leadless is
+visible*, §8's Journey 1 wireframe draws `- no lead` on row 4, and no journey ever
+assigns one. The walkthrough was about reading the board, not setting it up, and the
+plan inherited that blind spot.
+
+Resolved in §11.3. Admin-only, in the LEAD cell on `/`, in the `/i/:id` header, and
+optionally at creation. The interesting part is that it **collided with §11.2**,
+written the same hour: if every avatar links to a person's lens, a lead avatar
+already has a click meaning and cannot also open a picker. Settled as one gesture
+per target — the avatar navigates for everybody, an admin gets a separate adjacent
+chevron for the picker, and the empty state (`+ Assign lead`) carries the whole
+affordance because there is nothing to navigate to. **The picker must offer "no
+lead"**, or the empty state becomes unreachable after the first assignment and §2's
+argument quietly stops being true.

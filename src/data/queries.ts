@@ -2,13 +2,17 @@
 // debounce timers, echo suppression, tombstones) with TanStack Query plus a
 // Realtime subscription that just invalidates.
 //
-// Everything the Snapshot needs arrives in ONE request. The three questions are
-// three columns of one table (plan §2), so splitting them across queries would
-// mean the rank, the owner and the date could each render a different instant.
+// Two rules the whole file exists to enforce:
+//
+//  1. Every shape a screen renders is assembled here, in one request per screen,
+//     so a table never shows a mix of stale and fresh fields.
+//  2. Derived numbers come from `data/derive.ts` and date rules from
+//     `data/freshness.ts`. No component recomputes either.
 
 import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { byDueDate, progressOf, riskCount } from './derive'
 
 export interface PersonRef {
   id: string
@@ -28,7 +32,32 @@ export interface DocumentRef {
   format: 'md' | 'html'
 }
 
-export interface SnapshotTask {
+export interface InitiativeRow {
+  id: string
+  name: string
+  color: string
+  position: number
+  lead: PersonRef | null
+  start_date: string | null
+  due_date: string | null
+  due_confirmed_at: string | null
+  tasksDone: number
+  tasksTotal: number
+  riskCount: number
+  documents: DocumentRef[]
+}
+
+export interface TaskNote {
+  id: string
+  task_id: string
+  author_id: string
+  body: string
+  created_at: string
+  updated_at: string
+  author: PersonRef | null
+}
+
+export interface TaskRow {
   id: string
   title: string
   notes: string
@@ -37,28 +66,186 @@ export interface SnapshotTask {
   due_confirmed_at: string | null
   archived_at: string | null
   initiative_id: string
+  parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
   initiative: InitiativeRef | null
-  /** Rank position 1-10, or null when unranked. */
-  position: number | null
   documents: DocumentRef[]
+  /** Always `[]` on a subtask — depth stops at two tiers of task (plan §4). */
+  subtasks: TaskRow[]
+  subDone: number
+  subTotal: number
 }
 
-// `priorities` embeds as an object rather than an array because its primary key
-// IS the foreign key to tasks, so PostgREST knows the relationship is to-one.
-// `tasks` points at `profiles` twice (owner_id, created_by), so the owner embed
-// must name its constraint or the request 300s on an ambiguous relationship.
-const SNAPSHOT_SELECT = `
+export interface DocumentRecord extends DocumentRef {
+  initiative_id: string
+  body: string
+  updated_at: string
+}
+
+// Prefixes are load-bearing. `overview` sits under `initiatives`, and a single
+// initiative sits under `overview`, so invalidating the shortest key that could
+// have been affected reaches everything derived from it — the `/` table and the
+// `/i/:id` header cannot end up showing different numbers for the same row.
+export const queryKeys = {
+  overview: ['initiatives', 'overview'] as const,
+  initiative: (id: string) => ['initiatives', 'overview', id] as const,
+  tasks: ['tasks'] as const,
+  archivedTasks: ['tasks', 'archived'] as const,
+  // Its own root, so a task edit does not drag the whole thread back over the
+  // wire; a note changing is the only thing that invalidates a note list.
+  notes: (taskId: string) => ['task_notes', taskId] as const,
+  profiles: ['profiles'] as const,
+  initiatives: ['initiatives'] as const,
+  documents: ['documents'] as const
+}
+
+// ---------------------------------------------------------------------------
+// Initiatives
+// ---------------------------------------------------------------------------
+
+// The overview row needs the lead, the initiative's own documents, and enough
+// of every task to derive progress and roll up risk — so it is one request with
+// three embeds rather than three requests stitched together in a component.
+//
+// Subtasks arrive in the same `tasks` embed: the depth trigger forces a subtask
+// into its parent's initiative, so `initiative_id` is set on both tiers and the
+// two are told apart by `parent_task_id` below.
+const OVERVIEW_SELECT = `
+  id, name, color, position, start_date, due_date, due_confirmed_at,
+  lead:profiles!initiatives_owner_id_fkey(id, name, email),
+  documents(id, title, format, archived_at),
+  tasks(id, title, parent_task_id, status, due_date, due_confirmed_at, archived_at)
+` as const
+
+interface RawOverviewRow {
+  id: string
+  name: string
+  color: string
+  position: number
+  start_date: string | null
+  due_date: string | null
+  due_confirmed_at: string | null
+  lead: PersonRef | null
+  documents: Array<DocumentRef & { archived_at: string | null }> | null
+  tasks: Array<{
+    id: string
+    title: string
+    parent_task_id: string | null
+    status: string
+    due_date: string | null
+    due_confirmed_at: string | null
+    archived_at: string | null
+  }> | null
+}
+
+function toInitiativeRow(row: RawOverviewRow): InitiativeRow {
+  const live = (row.tasks ?? []).filter((t) => t.archived_at === null)
+  const children = new Map<string, typeof live>()
+  for (const t of live) {
+    if (!t.parent_task_id) continue
+    const list = children.get(t.parent_task_id)
+    if (list) list.push(t)
+    else children.set(t.parent_task_id, [t])
+  }
+  const topLevel = live
+    .filter((t) => t.parent_task_id === null)
+    .map((t) => ({ ...t, subtasks: children.get(t.id) ?? [] }))
+
+  const { done, total } = progressOf(topLevel)
+
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    position: row.position,
+    lead: row.lead,
+    start_date: row.start_date,
+    due_date: row.due_date,
+    due_confirmed_at: row.due_confirmed_at,
+    tasksDone: done,
+    tasksTotal: total,
+    riskCount: riskCount(topLevel),
+    documents: (row.documents ?? [])
+      // Archiving a document does not remove its `task_documents` links or its
+      // place under the initiative, so an unfiltered chip opens to a dead end.
+      .filter((d) => d.archived_at === null)
+      .sort((a, b) => a.title.localeCompare(b.title))
+      .map(({ id, title, format }) => ({ id, title, format }))
+  }
+}
+
+/**
+ * The `/` table. Ordered by the admin's ranking, ties broken by name —
+ * `position` deliberately carries no unique constraint (plan §4), so two
+ * initiatives sharing a slot must still come back in a stable order.
+ */
+export function useInitiativeOverview() {
+  return useQuery({
+    queryKey: queryKeys.overview,
+    queryFn: async (): Promise<InitiativeRow[]> => {
+      const { data, error } = await supabase
+        .from('initiatives')
+        .select(OVERVIEW_SELECT)
+        .is('archived_at', null)
+        .order('position', { ascending: true })
+        .order('name', { ascending: true })
+      if (error) throw error
+      return (data as unknown as RawOverviewRow[]).map(toInitiativeRow)
+    }
+  })
+}
+
+/** The `/i/:id` header. Same row as the overview, so the two cannot disagree. */
+export function useInitiative(initiativeId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.initiative(initiativeId ?? ''),
+    enabled: Boolean(initiativeId),
+    queryFn: async (): Promise<InitiativeRow | null> => {
+      const { data, error } = await supabase
+        .from('initiatives')
+        .select(OVERVIEW_SELECT)
+        .eq('id', initiativeId!)
+        .maybeSingle()
+      if (error) throw error
+      return data ? toInitiativeRow(data as unknown as RawOverviewRow) : null
+    }
+  })
+}
+
+/** The initiative picker's shape: id, name, colour and nothing else. */
+export function useInitiatives() {
+  return useQuery({
+    queryKey: queryKeys.initiatives,
+    queryFn: async (): Promise<InitiativeRef[]> => {
+      const { data, error } = await supabase
+        .from('initiatives')
+        .select('id, name, color')
+        .is('archived_at', null)
+        .order('position')
+      if (error) throw error
+      return data as InitiativeRef[]
+    },
+    staleTime: 5 * 60 * 1000
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------
+
+// `tasks` references `profiles` twice (owner_id, created_by), so the owner embed
+// must name its constraint or PostgREST refuses the request as an ambiguous
+// relationship. Learned the hard way; do not shorten it back to `profiles(...)`.
+const TASK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, owner_id,
+  initiative_id, parent_task_id, owner_id,
   owner:profiles!tasks_owner_id_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color),
-  priority:priorities(position),
   task_documents(linked_at, document:documents(id, title, format, archived_at))
 ` as const
 
-interface RawSnapshotRow {
+interface RawTaskRow {
   id: string
   title: string
   notes: string
@@ -67,68 +254,148 @@ interface RawSnapshotRow {
   due_confirmed_at: string | null
   archived_at: string | null
   initiative_id: string
+  parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
   initiative: InitiativeRef | null
-  priority: { position: number } | null
   task_documents: Array<{
     linked_at: string
     document: (DocumentRef & { archived_at: string | null }) | null
   }> | null
 }
 
-function toSnapshotTask(row: RawSnapshotRow): SnapshotTask {
+function toTaskRow(row: RawTaskRow): TaskRow {
   return {
     id: row.id,
     title: row.title,
     notes: row.notes,
-    status: row.status as SnapshotTask['status'],
+    status: row.status as TaskRow['status'],
     due_date: row.due_date,
     due_confirmed_at: row.due_confirmed_at,
     archived_at: row.archived_at,
     initiative_id: row.initiative_id,
+    parent_task_id: row.parent_task_id,
     owner_id: row.owner_id,
     owner: row.owner,
     initiative: row.initiative,
-    position: row.priority?.position ?? null,
     documents: (row.task_documents ?? [])
       // Attachment order is what the stacked chips render, and it is the only
-      // stable order available — documents themselves carry no per-task rank.
+      // stable order available — documents carry no per-task rank.
       .sort((a, b) => a.linked_at.localeCompare(b.linked_at))
       .map((link) => link.document)
-      // Archiving a document does not remove its links, so without this an
-      // archived doc keeps its chip on the row and opens to a dead end.
       .filter((d): d is DocumentRef & { archived_at: string | null } => d !== null && d.archived_at === null)
-      .map(({ id, title, format }) => ({ id, title, format }))
+      .map(({ id, title, format }) => ({ id, title, format })),
+    subtasks: [],
+    subDone: 0,
+    subTotal: 0
   }
 }
 
-export const queryKeys = {
-  tasks: ['tasks'] as const,
-  archivedTasks: ['tasks', 'archived'] as const,
-  profiles: ['profiles'] as const,
-  initiatives: ['initiatives'] as const,
-  documents: ['documents'] as const
+/** Attaches children to parents and fills in the SUB column's `done/total`. */
+function nest(rows: TaskRow[]): TaskRow[] {
+  const children = new Map<string, TaskRow[]>()
+  for (const row of rows) {
+    if (!row.parent_task_id) continue
+    const list = children.get(row.parent_task_id)
+    if (list) list.push(row)
+    else children.set(row.parent_task_id, [row])
+  }
+  return rows
+    .filter((row) => row.parent_task_id === null)
+    .map((row) => withSubtasks(row, children.get(row.id) ?? []))
+    .sort(byDueDate)
+}
+
+function withSubtasks(parent: TaskRow, subtasks: TaskRow[]): TaskRow {
+  const sorted = [...subtasks].sort(byDueDate)
+  return {
+    ...parent,
+    subtasks: sorted,
+    subDone: sorted.reduce((n, s) => n + (s.status === 'done' ? 1 : 0), 0),
+    subTotal: sorted.length
+  }
 }
 
 /**
- * Every unarchived task, ranked ones carrying their position.
- *
- * Archived tasks are excluded here rather than in the component: a member can
- * archive a ranked task (that is an UPDATE, which RLS allows), so without this
- * filter an archived task would keep occupying a slot in THE TEN.
+ * The `/i/:id` table: top-level tasks with their subtasks nested, both tiers in
+ * due-date order with undated last. Archived rows are dropped here rather than
+ * in the component — a member can archive anything, and an archived task has to
+ * leave the progress denominator as well as the table.
  */
-export function useSnapshot() {
+export function useInitiativeTasks(initiativeId: string | undefined) {
   return useQuery({
-    queryKey: queryKeys.tasks,
-    queryFn: async (): Promise<SnapshotTask[]> => {
+    queryKey: [...queryKeys.tasks, 'initiative', initiativeId ?? ''] as const,
+    enabled: Boolean(initiativeId),
+    queryFn: async (): Promise<TaskRow[]> => {
       const { data, error } = await supabase
         .from('tasks')
-        .select(SNAPSHOT_SELECT)
+        .select(TASK_SELECT)
+        .eq('initiative_id', initiativeId!)
+        .is('archived_at', null)
+      if (error) throw error
+      return nest((data as unknown as RawTaskRow[]).map(toTaskRow))
+    }
+  })
+}
+
+/**
+ * One task for the slide-over, with its subtasks.
+ *
+ * Deliberately does **not** filter `archived_at`: the panel outlives archiving,
+ * and blanking out the moment someone archives from inside it would take the
+ * Restore button away with it. Archived *subtasks* are still dropped, so the
+ * SUB count matches the table.
+ */
+export function useTask(taskId: string | null | undefined) {
+  return useQuery({
+    queryKey: [...queryKeys.tasks, 'one', taskId ?? ''] as const,
+    enabled: Boolean(taskId),
+    queryFn: async (): Promise<TaskRow | null> => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select(TASK_SELECT)
+        .or(`id.eq.${taskId},parent_task_id.eq.${taskId}`)
+      if (error) throw error
+      const rows = (data as unknown as RawTaskRow[]).map(toTaskRow)
+      const task = rows.find((r) => r.id === taskId)
+      if (!task) return null
+      return withSubtasks(
+        task,
+        rows.filter((r) => r.parent_task_id === taskId && r.archived_at === null)
+      )
+    }
+  })
+}
+
+/**
+ * Every non-archived task, flat, for the sidebar tree — which builds its own
+ * hierarchy from `parent_task_id` and so wants the rows, not a shape. `subtasks`
+ * is therefore empty on every row here; `subDone`/`subTotal` are still filled in
+ * on parents, because the tree shows the count without expanding.
+ */
+export function useAllTasks() {
+  return useQuery({
+    queryKey: queryKeys.tasks,
+    queryFn: async (): Promise<TaskRow[]> => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select(TASK_SELECT)
         .is('archived_at', null)
         .order('due_date', { ascending: true, nullsFirst: false })
       if (error) throw error
-      return (data as unknown as RawSnapshotRow[]).map(toSnapshotTask)
+      const rows = (data as unknown as RawTaskRow[]).map(toTaskRow)
+      const counts = new Map<string, { done: number; total: number }>()
+      for (const row of rows) {
+        if (!row.parent_task_id) continue
+        const c = counts.get(row.parent_task_id) ?? { done: 0, total: 0 }
+        c.total += 1
+        if (row.status === 'done') c.done += 1
+        counts.set(row.parent_task_id, c)
+      }
+      return rows.map((row) => {
+        const c = counts.get(row.id)
+        return c ? { ...row, subDone: c.done, subTotal: c.total } : row
+      })
     }
   })
 }
@@ -136,17 +403,144 @@ export function useSnapshot() {
 export function useArchivedTasks() {
   return useQuery({
     queryKey: queryKeys.archivedTasks,
-    queryFn: async (): Promise<SnapshotTask[]> => {
+    queryFn: async (): Promise<TaskRow[]> => {
       const { data, error } = await supabase
         .from('tasks')
-        .select(SNAPSHOT_SELECT)
+        .select(TASK_SELECT)
         .not('archived_at', 'is', null)
         .order('archived_at', { ascending: false })
       if (error) throw error
-      return (data as unknown as RawSnapshotRow[]).map(toSnapshotTask)
+      return (data as unknown as RawTaskRow[]).map(toTaskRow)
     }
   })
 }
+
+// ---------------------------------------------------------------------------
+// The person lens
+// ---------------------------------------------------------------------------
+
+export interface PersonWorkTask extends TaskRow {
+  /** Set on a subtask only — a bare subtask title is context-free (plan §11.2). */
+  parentTitle: string | null
+}
+
+export interface PersonWorkGroup {
+  initiative: InitiativeRef
+  tasks: PersonWorkTask[]
+}
+
+// `TASK_SELECT` plus the two things the lens needs beyond a row: the parent's
+// title for a subtask, and the initiative's `position` so groups land in rank
+// order rather than fetch order.
+//
+// The parent is a self-join, and it is the one embed here that cannot use the
+// constraint-name convention — all three plausible spellings behave differently
+// and only one is right (each verified over HTTP against this project):
+//
+//   parent:tasks!tasks_parent_task_id_fkey(...) → PGRST200, no such relationship
+//   parent:tasks!parent_task_id(...)            → `[]`, the *children* direction
+//   parent:parent_task_id(...)                  → the parent row, to-one
+//
+// The middle one is the trap: it is not an error, it just quietly answers a
+// different question and every `parent.title` comes back undefined. Embedding
+// through the foreign-key column names the to-one direction unambiguously.
+const PERSON_WORK_SELECT = `
+  id, title, notes, status, due_date, due_confirmed_at, archived_at,
+  initiative_id, parent_task_id, owner_id,
+  owner:profiles!tasks_owner_id_fkey(id, name, email),
+  initiative:initiatives!tasks_initiative_id_fkey(id, name, color, position),
+  parent:parent_task_id(id, title),
+  task_documents(linked_at, document:documents(id, title, format, archived_at))
+` as const
+
+interface RawPersonWorkRow extends Omit<RawTaskRow, 'initiative'> {
+  initiative: (InitiativeRef & { position: number }) | null
+  parent: { id: string; title: string } | null
+}
+
+/**
+ * `/who/:personId` — everything one person owns across every initiative,
+ * subtasks included: a subtask is frequently where an assignment actually
+ * lands, and a lens that hid them would be wrong about what somebody is doing
+ * (plan §11.2). Grouped by initiative in the admin's rank order, ties by name;
+ * due-date ascending within a group, undated last — the same ordering the
+ * initiative table uses.
+ */
+export function usePersonWork(personId: string | undefined) {
+  return useQuery({
+    queryKey: [...queryKeys.tasks, 'person', personId ?? ''] as const,
+    enabled: Boolean(personId),
+    queryFn: async (): Promise<PersonWorkGroup[]> => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select(PERSON_WORK_SELECT)
+        .eq('owner_id', personId!)
+        .is('archived_at', null)
+      if (error) throw error
+
+      const groups = new Map<string, PersonWorkGroup & { position: number }>()
+      for (const raw of data as unknown as RawPersonWorkRow[]) {
+        if (!raw.initiative) continue
+        const task: PersonWorkTask = {
+          ...toTaskRow(raw as unknown as RawTaskRow),
+          parentTitle: raw.parent?.title ?? null
+        }
+        const key = raw.initiative_id
+        let group = groups.get(key)
+        if (!group) {
+          const { id, name, color, position } = raw.initiative
+          group = { initiative: { id, name, color }, position, tasks: [] }
+          groups.set(key, group)
+        }
+        group.tasks.push(task)
+      }
+
+      return [...groups.values()]
+        .sort(
+          (a, b) =>
+            a.position - b.position || a.initiative.name.localeCompare(b.initiative.name)
+        )
+        .map((group) => ({
+          initiative: group.initiative,
+          tasks: group.tasks.sort(byDueDate)
+        }))
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Notes
+// ---------------------------------------------------------------------------
+
+/**
+ * The attributed thread (plan §8 Journey 4). Oldest first: it reads as a
+ * conversation, and the composer sits at the bottom.
+ *
+ * `task_notes.author_id` is a single reference so the embed is unambiguous, but
+ * the constraint is named anyway — every embed in this file names its
+ * constraint, and an exception is a thing someone has to think about later.
+ */
+export function useTaskNotes(taskId: string | null | undefined) {
+  return useQuery({
+    queryKey: queryKeys.notes(taskId ?? ''),
+    enabled: Boolean(taskId),
+    queryFn: async (): Promise<TaskNote[]> => {
+      const { data, error } = await supabase
+        .from('task_notes')
+        .select(
+          'id, task_id, author_id, body, created_at, updated_at, author:profiles!task_notes_author_id_fkey(id, name, email)'
+        )
+        .eq('task_id', taskId!)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return data as unknown as TaskNote[]
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// People and documents
+// ---------------------------------------------------------------------------
 
 export function useProfiles() {
   return useQuery({
@@ -164,28 +558,6 @@ export function useProfiles() {
   })
 }
 
-export function useInitiatives() {
-  return useQuery({
-    queryKey: queryKeys.initiatives,
-    queryFn: async (): Promise<InitiativeRef[]> => {
-      const { data, error } = await supabase
-        .from('initiatives')
-        .select('id, name, color')
-        .is('archived_at', null)
-        .order('position')
-      if (error) throw error
-      return data as InitiativeRef[]
-    },
-    staleTime: 5 * 60 * 1000
-  })
-}
-
-export interface DocumentRecord extends DocumentRef {
-  initiative_id: string
-  body: string
-  updated_at: string
-}
-
 export function useDocuments() {
   return useQuery({
     queryKey: queryKeys.documents,
@@ -201,12 +573,9 @@ export function useDocuments() {
   })
 }
 
-/** THE TEN, in rank order. Derived from the same fetch the table already made. */
-export function rankedTasks(tasks: SnapshotTask[]): SnapshotTask[] {
-  return tasks
-    .filter((t) => t.position !== null)
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-}
+// ---------------------------------------------------------------------------
+// Realtime
+// ---------------------------------------------------------------------------
 
 /**
  * Live updates. One channel for the whole app: at this data size a targeted
@@ -219,7 +588,7 @@ export function useRealtimeSync() {
     const channel = supabase
       .channel('workspace')
       .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
-        invalidateFor(qc, payload.table)
+        invalidateFor(qc, payload.table, payload)
       })
       .subscribe()
     return () => {
@@ -228,18 +597,20 @@ export function useRealtimeSync() {
   }, [qc])
 }
 
-function invalidateFor(qc: QueryClient, table: string) {
+function invalidateFor(qc: QueryClient, table: string, payload: { new?: unknown; old?: unknown }) {
   switch (table) {
-    // A rank change or a document (de)attachment both alter a Snapshot row
-    // without touching `tasks`, so they have to invalidate the task query too.
+    // Almost anything about a task can move a progress bar or a risk count, so
+    // `tasks` and its link table both invalidate the overview as well.
     case 'tasks':
-    case 'priorities':
     case 'task_documents':
       qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      qc.invalidateQueries({ queryKey: queryKeys.overview })
       break
     case 'documents':
       qc.invalidateQueries({ queryKey: queryKeys.documents })
       qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      // A document archived elsewhere has to lose its chip on the initiative row.
+      qc.invalidateQueries({ queryKey: queryKeys.overview })
       break
     case 'initiatives':
       qc.invalidateQueries({ queryKey: queryKeys.initiatives })
@@ -248,6 +619,21 @@ function invalidateFor(qc: QueryClient, table: string) {
     case 'profiles':
       qc.invalidateQueries({ queryKey: queryKeys.profiles })
       qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      // A renamed person is the lead on somebody's overview row.
+      qc.invalidateQueries({ queryKey: queryKeys.overview })
       break
+    case 'task_notes': {
+      // Only this task's thread, which is why `notes` is keyed by task id. The
+      // payload's `old` carries the id on a delete, where `new` is empty.
+      const taskId = noteTaskId(payload.new) ?? noteTaskId(payload.old)
+      if (taskId) qc.invalidateQueries({ queryKey: queryKeys.notes(taskId) })
+      break
+    }
   }
+}
+
+function noteTaskId(row: unknown): string | null {
+  if (!row || typeof row !== 'object') return null
+  const value = (row as { task_id?: unknown }).task_id
+  return typeof value === 'string' ? value : null
 }
