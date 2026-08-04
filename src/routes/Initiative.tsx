@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorBanner } from '@/components/task/fields'
 import NewTaskDialog from '@/components/task/NewTaskDialog'
 import { InitiativeHeader } from '@/components/initiative/InitiativeHeader'
@@ -48,6 +48,7 @@ function readView(): InitiativeView {
  */
 export default function Initiative() {
   const { initiativeId } = useParams<{ initiativeId: string }>()
+  const navigate = useNavigate()
   const initiative = useInitiative(initiativeId)
   const tasks = useInitiativeTasks(initiativeId)
   const profiles = useProfiles()
@@ -138,6 +139,7 @@ export default function Initiative() {
         scopedOwnerId={scopedOwnerId}
         onScope={setScope}
         onNewTask={() => setNewTaskOpen(true)}
+        onDeleted={() => navigate('/', { replace: true })}
         onError={setActionError}
       />
 

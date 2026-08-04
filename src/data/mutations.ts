@@ -254,6 +254,21 @@ export function useConfirmInitiativeDueDate() {
   })
 }
 
+/** Admin-only hard delete. Cascades tasks and documents with the initiative. */
+export function useDeleteInitiative() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.from('initiatives').delete().eq('id', id).select('id')
+      return requireRows(data, error, 'delete initiatives')[0]
+    },
+    onSettled: () => {
+      invalidateInitiatives(qc)
+      invalidateTasks(qc)
+    }
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Notes
 // ---------------------------------------------------------------------------

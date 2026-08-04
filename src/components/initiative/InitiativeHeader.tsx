@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck2, ChevronLeft, Loader2, Plus, X } from 'lucide-react'
+import { CalendarCheck2, ChevronLeft, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
@@ -7,7 +8,7 @@ import DocChips from '@/components/documents/DocChips'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { LeadPicker } from '@/components/priorities/LeadPicker'
 import { useAuth } from '@/lib/auth'
-import { useConfirmInitiativeDueDate } from '@/data/mutations'
+import { useConfirmInitiativeDueDate, useDeleteInitiative } from '@/data/mutations'
 import { formatDue } from '@/data/freshness'
 import type { InitiativeRow, PersonRef } from '@/data/queries'
 import { errorMessage } from '@/components/task/fields'
@@ -21,6 +22,8 @@ interface InitiativeHeaderProps {
   scopedOwnerId: string | null
   onScope: (ownerId: string | null) => void
   onNewTask: () => void
+  /** Called after a successful hard delete so the route can leave `/i/:id`. */
+  onDeleted: () => void
   /** Mutation failures surface in the route's single banner, above the table. */
   onError: (message: string | null) => void
 }
@@ -33,11 +36,14 @@ export function InitiativeHeader({
   scopedOwnerId,
   onScope,
   onNewTask,
+  onDeleted,
   onError
 }: InitiativeHeaderProps) {
   const { profile } = useAuth()
   const { openDocument } = useDocumentPanel()
   const confirmDue = useConfirmInitiativeDueDate()
+  const deleteInitiative = useDeleteInitiative()
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const isAdmin = Boolean(profile?.is_admin)
 
   // Every write on `initiatives` is admin-only in the database, so a member
@@ -48,6 +54,20 @@ export function InitiativeHeader({
   const confirm = () => {
     onError(null)
     confirmDue.mutate(row.id, { onError: (err) => onError(errorMessage(err)) })
+  }
+
+  const remove = () => {
+    onError(null)
+    deleteInitiative.mutate(row.id, {
+      onSuccess: () => {
+        setConfirmingDelete(false)
+        onDeleted()
+      },
+      onError: (err) => {
+        setConfirmingDelete(false)
+        onError(errorMessage(err))
+      }
+    })
   }
 
   return (
@@ -69,11 +89,66 @@ export function InitiativeHeader({
           />
           <span className="truncate">{row.name}</span>
         </h1>
-        <Button size="sm" className="h-9 shrink-0 gap-1.5 rounded-full" onClick={onNewTask}>
-          <Plus className="h-4 w-4" aria-hidden />
-          Task
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 rounded-full text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950 dark:hover:text-red-300"
+              onClick={() => {
+                onError(null)
+                setConfirmingDelete(true)
+              }}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              Delete
+            </Button>
+          )}
+          <Button size="sm" className="h-9 shrink-0 gap-1.5 rounded-full" onClick={onNewTask}>
+            <Plus className="h-4 w-4" aria-hidden />
+            Task
+          </Button>
+        </div>
       </div>
+
+      {confirmingDelete && (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+        >
+          <span className="min-w-0 flex-1">
+            Delete “{row.name}” permanently? This also deletes its tasks
+            {row.tasksTotal > 0 ? ` (${row.tasksTotal})` : ''} and documents
+            {row.documents.length > 0 ? ` (${row.documents.length})` : ''}.
+          </span>
+          <div className="flex shrink-0 gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 rounded-lg"
+              disabled={deleteInitiative.isPending}
+              onClick={() => setConfirmingDelete(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-8 gap-1.5 rounded-lg"
+              disabled={deleteInitiative.isPending}
+              onClick={remove}
+            >
+              {deleteInitiative.isPending && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              )}
+              Delete
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-slate-600 dark:text-slate-400">
         <span className="flex items-center gap-2">
