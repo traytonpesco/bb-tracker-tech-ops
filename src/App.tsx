@@ -11,6 +11,7 @@ import Priorities from '@/routes/Priorities'
 import Initiative from '@/routes/Initiative'
 import Who from '@/routes/Who'
 import Docs from '@/routes/Docs'
+import Features from '@/routes/Features'
 import { FeatureRequestWidget } from '@/components/feedback/FeatureRequestWidget'
 
 const LANDED_KEY = 'bbct.landed.v1'
@@ -82,6 +83,7 @@ export default function App() {
                   §11.2) — one screen, two stable spellings. */}
               <Route path="/who/:personId" element={<Who />} />
               <Route path="/docs" element={<Docs />} />
+              <Route path="/features" element={<Features />} />
               {/* `/calendar`, `/archive` and `/people` are deferred (plan §7),
                   and `/my-work` is served by `/who/me`, so an old bookmark
                   lands on the overview rather than on a blank screen. */}

@@ -12,6 +12,7 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/lib/auth'
 import { byDueDate, progressOf, riskCount } from './derive'
 
 export interface PersonRef {
@@ -97,7 +98,8 @@ export const queryKeys = {
   notes: (taskId: string) => ['task_notes', taskId] as const,
   profiles: ['profiles'] as const,
   initiatives: ['initiatives'] as const,
-  documents: ['documents'] as const
+  documents: ['documents'] as const,
+  featureRequests: ['feature_requests'] as const
 }
 
 // ---------------------------------------------------------------------------
@@ -574,6 +576,91 @@ export function useDocuments() {
 }
 
 // ---------------------------------------------------------------------------
+// Feature requests
+// ---------------------------------------------------------------------------
+
+export type FeatureRequestVote = -1 | 1
+
+export interface FeatureRequestRow {
+  id: string
+  title: string
+  description: string
+  use_case: string | null
+  page_path: string | null
+  created_at: string
+  author: PersonRef
+  upCount: number
+  downCount: number
+  myVote: FeatureRequestVote | null
+}
+
+interface RawFeatureRequest {
+  id: string
+  title: string
+  description: string
+  use_case: string | null
+  page_path: string | null
+  created_at: string
+  author: PersonRef | null
+}
+
+interface RawFeatureRequestVote {
+  feature_request_id: string
+  voter_id: string
+  vote: number
+}
+
+export function useFeatureRequests() {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: queryKeys.featureRequests,
+    queryFn: async (): Promise<FeatureRequestRow[]> => {
+      const [requestsRes, votesRes] = await Promise.all([
+        supabase
+          .from('feature_requests')
+          .select(
+            'id, title, description, use_case, page_path, created_at, author:profiles!feature_requests_author_id_fkey(id, name, email)'
+          )
+          .order('created_at', { ascending: false }),
+        supabase.from('feature_request_votes').select('feature_request_id, voter_id, vote')
+      ])
+      if (requestsRes.error) throw requestsRes.error
+      if (votesRes.error) throw votesRes.error
+
+      const votes = (votesRes.data ?? []) as RawFeatureRequestVote[]
+      const tallies = new Map<string, { up: number; down: number; myVote: FeatureRequestVote | null }>()
+
+      for (const row of votes) {
+        let tally = tallies.get(row.feature_request_id)
+        if (!tally) {
+          tally = { up: 0, down: 0, myVote: null }
+          tallies.set(row.feature_request_id, tally)
+        }
+        if (row.vote === 1) tally.up += 1
+        else if (row.vote === -1) tally.down += 1
+        if (user && row.voter_id === user.id) tally.myVote = row.vote === 1 ? 1 : -1
+      }
+
+      return ((requestsRes.data ?? []) as RawFeatureRequest[]).map((row) => {
+        const tally = tallies.get(row.id) ?? { up: 0, down: 0, myVote: null }
+        return {
+          id: row.id,
+          title: row.title,
+          description: row.description,
+          use_case: row.use_case,
+          page_path: row.page_path,
+          created_at: row.created_at,
+          author: row.author ?? { id: '', name: '', email: '' },
+          upCount: tally.up,
+          downCount: tally.down,
+          myVote: tally.myVote
+        }
+      })
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Realtime
 // ---------------------------------------------------------------------------
 
@@ -629,6 +716,10 @@ function invalidateFor(qc: QueryClient, table: string, payload: { new?: unknown;
       if (taskId) qc.invalidateQueries({ queryKey: queryKeys.notes(taskId) })
       break
     }
+    case 'feature_requests':
+    case 'feature_request_votes':
+      qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+      break
   }
 }
 

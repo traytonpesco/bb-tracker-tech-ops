@@ -1,0 +1,178 @@
+import { useState } from 'react'
+import { Lightbulb, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import Avatar from '@/components/Avatar'
+import { Button } from '@/components/ui/button'
+import { TaskRowShell } from '@/components/task/TaskRowShell'
+import { ErrorBanner, errorMessage } from '@/components/task/fields'
+import { useVoteFeatureRequest } from '@/data/mutations'
+import { useFeatureRequests, type FeatureRequestRow, type FeatureRequestVote } from '@/data/queries'
+import { PageState, errorText } from './cells'
+
+function formatSubmittedAt(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  })
+}
+
+export default function Features() {
+  const { data, isLoading, error } = useFeatureRequests()
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  return (
+    <div className="connect-rise px-4 py-5 md:px-6">
+      <header className="mb-5 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight">
+            <Lightbulb className="h-5 w-5 text-primary" aria-hidden />
+            Feature requests
+          </h1>
+          <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+            Ideas from the team — vote to signal what matters.
+          </p>
+        </div>
+      </header>
+
+      {actionError && (
+        <div className="mb-4">
+          <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />
+        </div>
+      )}
+
+      {isLoading ? (
+        <PageState>Loading…</PageState>
+      ) : error ? (
+        <PageState>{errorText(error)}</PageState>
+      ) : !data || data.length === 0 ? (
+        <PageState>
+          No feature requests yet. Use the button in the bottom-right corner to submit one.
+        </PageState>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {data.map((row) => (
+            <FeatureRequestCard key={row.id} row={row} onError={setActionError} />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function FeatureRequestCard({
+  row,
+  onError
+}: {
+  row: FeatureRequestRow
+  onError: (message: string | null) => void
+}) {
+  const vote = useVoteFeatureRequest()
+  const authorName = row.author.name || row.author.email
+
+  const castVote = (next: FeatureRequestVote) => {
+    const voteValue = row.myVote === next ? null : next
+    onError(null)
+    vote.mutate(
+      { requestId: row.id, vote: voteValue },
+      { onError: (err) => onError(errorMessage(err)) }
+    )
+  }
+
+  return (
+    <li>
+      <TaskRowShell className="py-3">
+        <div className="flex gap-4">
+          <VoteColumn
+            upCount={row.upCount}
+            downCount={row.downCount}
+            myVote={row.myVote}
+            disabled={vote.isPending}
+            onUp={() => castVote(1)}
+            onDown={() => castVote(-1)}
+          />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
+            <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
+              {row.description}
+            </p>
+            {row.use_case && (
+              <p className="mt-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium text-slate-600 dark:text-slate-300">When:</span>{' '}
+                {row.use_case}
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-400 dark:text-slate-500">
+              <span className="flex items-center gap-1.5">
+                <Avatar name={authorName} size={16} title={authorName} />
+                {authorName}
+              </span>
+              <span>{formatSubmittedAt(row.created_at)}</span>
+              {row.page_path && <span className="truncate">from {row.page_path}</span>}
+            </div>
+          </div>
+        </div>
+      </TaskRowShell>
+    </li>
+  )
+}
+
+function VoteColumn({
+  upCount,
+  downCount,
+  myVote,
+  disabled,
+  onUp,
+  onDown
+}: {
+  upCount: number
+  downCount: number
+  myVote: FeatureRequestVote | null
+  disabled: boolean
+  onUp: () => void
+  onDown: () => void
+}) {
+  const btnClass = (active: boolean) =>
+    cn(
+      'flex h-8 w-8 items-center justify-center rounded-md transition-colors disabled:opacity-50',
+      active
+        ? 'bg-primary/10 text-primary'
+        : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/5 dark:hover:text-slate-200'
+    )
+
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-1 pt-0.5">
+      <button
+        type="button"
+        onClick={onUp}
+        disabled={disabled}
+        aria-label={myVote === 1 ? 'Remove upvote' : 'Upvote'}
+        aria-pressed={myVote === 1}
+        className={btnClass(myVote === 1)}
+      >
+        <ThumbsUp className="h-4 w-4" aria-hidden />
+      </button>
+      <span
+        className={cn(
+          'min-w-[1.25rem] text-center text-[13px] font-semibold tabular-nums',
+          upCount - downCount > 0 && 'text-emerald-600 dark:text-emerald-400',
+          upCount - downCount < 0 && 'text-red-600 dark:text-red-400',
+          upCount - downCount === 0 && 'text-slate-400 dark:text-slate-500'
+        )}
+        aria-label={`${upCount} up, ${downCount} down`}
+      >
+        {upCount - downCount}
+      </span>
+      <button
+        type="button"
+        onClick={onDown}
+        disabled={disabled}
+        aria-label={myVote === -1 ? 'Remove downvote' : 'Downvote'}
+        aria-pressed={myVote === -1}
+        className={btnClass(myVote === -1)}
+      >
+        <ThumbsDown className="h-4 w-4" aria-hidden />
+      </button>
+    </div>
+  )
+}

@@ -110,6 +110,7 @@ async function main() {
   if (taskError) throw new Error(`scratch task insert: ${taskError.message}`)
   if (!scratchTask?.length) throw new Error('scratch task insert returned no rows')
   const scratchTaskId = scratchTask[0].id
+  let scratchFeatureRequestId = null
 
   const m = member.client
   const a = admin.client
@@ -169,12 +170,32 @@ async function main() {
   await check('member CAN add their own note', 'allowed', () =>
     m.from('task_notes').insert({ task_id: scratchTaskId, author_id: member.userId, body: 'mine' }).select('id'))
 
-  await check('member CAN submit a feature request', 'allowed', () =>
-    m.from('feature_requests').insert({
+  await check('member CAN submit a feature request', 'allowed', async () => {
+    const result = await m.from('feature_requests').insert({
       author_id: member.userId,
       title: 'RLS scratch request',
       description: 'Harness probe — safe to delete'
-    }).select('id'))
+    }).select('id')
+    if (result.data?.[0]?.id) scratchFeatureRequestId = result.data[0].id
+    return result
+  })
+
+  await check('member CAN read every feature request', 'allowed', () =>
+    m.from('feature_requests').select('id, title'))
+
+  await check('member CAN upvote a feature request', 'allowed', () =>
+    m.from('feature_request_votes').insert({
+      feature_request_id: scratchFeatureRequestId,
+      voter_id: member.userId,
+      vote: 1
+    }).select('feature_request_id'))
+
+  await check('member cannot forge a vote as another member', 'error', () =>
+    m.from('feature_request_votes').insert({
+      feature_request_id: scratchFeatureRequestId,
+      voter_id: admin.userId,
+      vote: 1
+    }).select('feature_request_id'))
 
   await check('member cannot forge a feature request as another author', 'error', () =>
     m.from('feature_requests').insert({
@@ -214,6 +235,9 @@ async function main() {
   console.log(`\n  ${stillMember ? 'PASS' : 'FAIL'}  member is STILL not admin after all attempts (is_admin=${after[0].is_admin})`)
 
   // Cleanup via service role so a refused delete cannot leave debris behind.
+  if (scratchFeatureRequestId) {
+    await service.from('feature_request_votes').delete().eq('feature_request_id', scratchFeatureRequestId)
+  }
   await service.from('feature_requests').delete().eq('title', 'RLS scratch request')
   await service.from('initiatives').delete().eq('id', scratchId)
   const { data: debris } = await service.from('initiatives').select('id').eq('id', scratchId)

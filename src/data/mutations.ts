@@ -320,6 +320,7 @@ export function useDeleteNote() {
 
 export function useSubmitFeatureRequest() {
   const { user } = useAuth()
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: async (input: {
       title: string
@@ -339,7 +340,44 @@ export function useSubmitFeatureRequest() {
         })
         .select('id')
       return requireRows(data, error, 'submit feature requests')[0]
-    }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+  })
+}
+
+export function useVoteFeatureRequest() {
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      requestId,
+      vote
+    }: {
+      requestId: string
+      vote: -1 | 1 | null
+    }) => {
+      if (!user) throw new PermissionError('vote on feature requests')
+
+      if (vote === null) {
+        const { error } = await supabase
+          .from('feature_request_votes')
+          .delete()
+          .eq('feature_request_id', requestId)
+          .eq('voter_id', user.id)
+        if (error) throw new Error(error.message)
+        return { feature_request_id: requestId }
+      }
+
+      const { data, error } = await supabase
+        .from('feature_request_votes')
+        .upsert(
+          { feature_request_id: requestId, voter_id: user.id, vote },
+          { onConflict: 'feature_request_id,voter_id' }
+        )
+        .select('feature_request_id')
+      return requireRows(data, error, 'vote on feature requests')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
   })
 }
 

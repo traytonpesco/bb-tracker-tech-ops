@@ -3,6 +3,11 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorBanner } from '@/components/task/fields'
 import NewTaskDialog from '@/components/task/NewTaskDialog'
 import { InitiativeHeader } from '@/components/initiative/InitiativeHeader'
+import {
+  InitiativeViewToggle,
+  type InitiativeView
+} from '@/components/initiative/InitiativeViewToggle'
+import { TaskKanban } from '@/components/initiative/TaskKanban'
 import { TaskTable } from '@/components/initiative/TaskTable'
 import {
   useInitiative,
@@ -13,14 +18,25 @@ import {
 } from '@/data/queries'
 import { PageState, errorText } from './cells'
 
+const VIEW_KEY = 'bbct.initiative.view.v1'
+
+function readView(): InitiativeView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'kanban' ? 'kanban' : 'table'
+  } catch {
+    return 'table'
+  }
+}
+
 /**
  * `/i/:initiativeId` — the tasks inside one initiative (plan §8 Journey 2, and
  * Journey 3's default landing for a dev lead who owns exactly one).
  *
- * A table, not a kanban: Bob arrives asking "what is the holdup," and a table
- * sorted by date with a status column answers that in one scan. Subtasks
- * expand inline under their parent; there is no third route and no separate
- * editor — a subtask opens the same slide-over as a task.
+ * Table is the default: Bob arrives asking "what is the holdup," and a table
+ * sorted by date with a status column answers that in one scan. Kanban is the
+ * alternate view — same tasks, status columns, drag to move. Subtasks expand
+ * inline under their parent in table view; there is no third route and no
+ * separate editor — a subtask opens the same slide-over as a task.
  *
  * `useInitiativeTasks()` returns top-level tasks with subtasks nested and both
  * tiers in due-date order, and `useInitiative()` returns the same row `/`
@@ -38,6 +54,7 @@ export default function Initiative() {
   const [searchParams, setSearchParams] = useSearchParams()
   const scopedOwnerId = searchParams.get('owner')
   const [newTaskOpen, setNewTaskOpen] = useState(false)
+  const [view, setView] = useState<InitiativeView>(readView)
   // One banner for every row- and header-level write failure: a write refused
   // by RLS comes back as a thrown PermissionError, and it has to land
   // somewhere visible rather than dying in the mutation.
@@ -70,6 +87,15 @@ export default function Initiative() {
       return [{ ...task, subtasks: subs }]
     })
   }, [rows, scopedOwnerId])
+
+  const chooseView = (next: InitiativeView) => {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // Device preference only.
+    }
+  }
 
   const setScope = (ownerId: string | null) => {
     // `replace`: scoping is a lens on the current view, not a navigation —
@@ -121,6 +147,12 @@ export default function Initiative() {
         </div>
       )}
 
+      {rows.length > 0 && visibleRows.length > 0 && (
+        <div className="mb-3 flex justify-end">
+          <InitiativeViewToggle value={view} onChange={chooseView} />
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <PageState>No tasks in this initiative yet.</PageState>
       ) : visibleRows.length === 0 ? (
@@ -131,7 +163,13 @@ export default function Initiative() {
           </button>
         </PageState>
       ) : (
-        <TaskTable rows={visibleRows} onError={setActionError} />
+        <div key={view} className="connect-pop">
+          {view === 'table' ? (
+            <TaskTable rows={visibleRows} onError={setActionError} />
+          ) : (
+            <TaskKanban rows={visibleRows} onError={setActionError} />
+          )}
+        </div>
       )}
 
       <NewTaskDialog

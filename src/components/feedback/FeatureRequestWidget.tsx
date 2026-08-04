@@ -87,8 +87,8 @@ export function FeatureRequestWidget() {
               <DialogHeader>
                 <DialogTitle>Thanks — got it</DialogTitle>
                 <DialogDescription>
-                  Your idea is saved. We review these manually, so you will not see
-                  status updates in the app yet.
+                  Your idea is saved and visible on Feature requests. Vote on others
+                  while you are there.
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>

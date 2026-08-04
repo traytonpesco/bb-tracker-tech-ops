@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, FileText, ListOrdered, Moon, Sun } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileText, Lightbulb, ListOrdered, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
@@ -101,6 +101,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         <NavLink to="/docs" className={linkClass(collapsed)} title="Documents">
           <FileText className="h-4 w-4 shrink-0" aria-hidden />
           {!collapsed && <span className="truncate">Documents</span>}
+        </NavLink>
+        <NavLink to="/features" className={linkClass(collapsed)} title="Feature requests">
+          <Lightbulb className="h-4 w-4 shrink-0" aria-hidden />
+          {!collapsed && <span className="truncate">Feature requests</span>}
         </NavLink>
 
         <SidebarTree collapsed={collapsed} />
