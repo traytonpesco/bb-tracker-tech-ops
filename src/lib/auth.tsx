@@ -22,7 +22,7 @@ interface AuthContextValue {
   user: User | null
   profile: Profile | null
   loading: boolean
-  signInWithOtp: (email: string) => Promise<{ error: string | null }>
+  signInWithEmail: (email: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
 }
 
@@ -39,6 +39,19 @@ function isAllowedSignupEmail(email: string): boolean {
   const domain = email.split('@')[1]?.toLowerCase()
   return Boolean(domain) && ALLOWED_SIGNUP_DOMAINS.includes(domain)
 }
+
+/**
+ * Changed 2026-08-04: dropped magic-link/OTP entirely, so login needs no
+ * working email delivery (Resend/SMTP) at all. Every allowed-domain email
+ * shares this one password behind the scenes — the user never sees a
+ * password field, so this buys nothing as a secret and is not meant to.
+ * `enforce_allowed_signup_domain` (20260804150754_...sql) is what still keeps
+ * this closed to the internet; within the team, typing anyone's address logs
+ * you in as them, no proof of ownership required. That tradeoff was explicit
+ * and requested — see the chat, not a plan section, since this reverses
+ * plan_v2_snapshot.md's whole "real auth" premise.
+ */
+const SHARED_LOGIN_PASSWORD = 'bb-connect-shared-2026'
 
 async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -96,59 +109,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const domainErrorMessage = () =>
+    `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign in. Ask an admin if you need access.`
+
   /**
    * GoTrue's own wording is written for whoever configured the project, not for
-   * whoever is trying to get in. These are the cases worth translating; everything
-   * else falls through to the raw message.
-   *
-   * "Database error saving new user" is what a rejection from
-   * enforce_allowed_signup_domain looks like by the time it reaches the client —
-   * GoTrue does not forward the trigger's own message text. The domain precheck
-   * in signInWithOtp catches this up front for the normal case, so a real
-   * off-domain address never reaches the network; this mapping is the fallback
-   * for anyone who bypasses that (or if the two allow-lists ever drift).
+   * whoever is trying to get in. "Database error saving new user" is what a
+   * rejection from enforce_allowed_signup_domain looks like by the time it
+   * reaches the client — GoTrue does not forward the trigger's own message
+   * text. The domain precheck in signInWithEmail catches this up front for the
+   * normal case, so this mapping is only the fallback for anyone who bypasses
+   * that (or if the two allow-lists ever drift).
    */
   const loginErrorMessage = (error: { message: string; status?: number }) => {
     const message = error.message.toLowerCase()
     if (/signups? not allowed/.test(message)) {
-      return 'Sign-ups are currently disabled. Ask an admin to add you.'
+      return 'Sign-ins are currently disabled. Ask an admin to add you.'
     }
     if (/database error saving new user/.test(message)) {
-      return `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign up. Ask an admin if you need access.`
-    }
-    if (/error sending magic link|error sending confirmation/.test(message)) {
-      return 'Could not send the sign-in email right now. Email delivery may be misconfigured — ask an admin to check it.'
+      return domainErrorMessage()
     }
     if (error.status === 429 || /rate limit|too many/.test(message)) {
-      return 'Too many links requested. Wait a minute, then try again.'
+      return 'Too many attempts. Wait a minute, then try again.'
     }
     return error.message
   }
 
-  const signInWithOtp = async (email: string) => {
+  /**
+   * One box, no password field, no email round trip. Tries signing in with the
+   * shared password first (the common case — the account already exists,
+   * seeded or from a previous visit); a fresh email falls through to signUp,
+   * which both creates the account and returns a live session in the same
+   * call because `enable_confirmations = false` — no confirmation email, no
+   * magic link, no dependency on SMTP/Resend being configured at all.
+   * enforce_allowed_signup_domain fires on that insert exactly as it does for
+   * any other signup path, so the domain restriction still holds.
+   */
+  const signInWithEmail = async (email: string) => {
     if (!isAllowedSignupEmail(email)) {
-      return {
-        error: `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign up. Ask an admin if you need access.`
-      }
+      return { error: domainErrorMessage() }
     }
 
-    const { error } = await supabase.auth.signInWithOtp({
+    const { error: signInError } = await supabase.auth.signInWithPassword({
       email,
-      options: {
-        // Open signup (changed 2026-08-04, reversing plan_v2_snapshot.md §4):
-        // any allowed-domain email can self-register through the login screen.
-        // The matching server-side switches are `[auth] enable_signup` plus the
-        // enforce_allowed_signup_domain trigger — both must agree with this, or
-        // this flips to "Signups not allowed for otp" / a trigger rejection.
-        shouldCreateUser: true,
-        // Without this, GoTrue falls back to the server's configured
-        // site_url for the link's redirect, which won't match wherever this
-        // app is actually being served from (localhost port, Vercel preview,
-        // custom domain, ...).
-        emailRedirectTo: window.location.origin
-      }
+      password: SHARED_LOGIN_PASSWORD
     })
-    return { error: error ? loginErrorMessage(error) : null }
+    if (!signInError) return { error: null }
+
+    const { error: signUpError } = await supabase.auth.signUp({
+      email,
+      password: SHARED_LOGIN_PASSWORD
+    })
+    return { error: signUpError ? loginErrorMessage(signUpError) : null }
   }
 
   const signOut = async () => {
@@ -162,7 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user: session?.user ?? null,
         profile,
         loading,
-        signInWithOtp,
+        signInWithEmail,
         signOut
       }}
     >

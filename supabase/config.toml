@@ -266,39 +266,15 @@ otp_length = 8
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Production email — Resend over SMTP. Chosen 2026-08-04; values from
-# https://resend.com/docs/send-with-supabase-smtp
-#
-# WHY THIS IS NOT OPTIONAL. Without a custom SMTP server, Supabase Auth "will
-# refuse to deliver messages to addresses that are not part of the project's
-# team" (https://supabase.com/docs/guides/auth/auth-smtp). That is why the admin
-# receives magic links and priya@/jordan@ never have: they are not in the
-# Supabase org. Adding them to the org WOULD fix delivery and must not be done —
-# org membership grants dashboard access, so it hands every tracker user the SQL
-# editor and the service-role key to work around a login email, routing straight
-# past the `profiles.is_admin` gate the whole app is built on.
-#
-# SEND FROM A SUBDOMAIN, NOT bright.blue. The root domain is live Google
-# Workspace mail (MX -> aspmx.l.google.com) with a single-include SPF record,
-# `v=spf1 include:_spf.google.com ~all`. Verifying the root in Resend means
-# editing that record, where one mistake takes down all company email, and it
-# spends headroom against SPF's 10-lookup limit. Resend verifies a subdomain
-# using records placed only on that subdomain, so `auth.bright.blue` leaves
-# Workspace untouched and keeps transactional reputation separate from the
-# humans' domain.
-#
-# TO TURN IT ON:
-#   1. Verify `auth.bright.blue` in Resend (adds SPF + DKIM on the SUBDOMAIN only
-#      — do not touch the bright.blue TXT record).
-#   2. Create a Resend API key.
-#   3. Set it in the dashboard: Authentication > Emails > SMTP Settings, using the
-#      credentials below. Prefer the dashboard over `config push` — see the
-#      warning on `config push` above; it sends this whole file every time.
-#   4. THEN uncomment the block below and keep RESEND_API_KEY in the environment.
-#      This matters: `config push` is declarative, so pushing this file with the
-#      block still commented out can silently clear the SMTP settings you just
-#      saved and drop the team back to the team-only sender — a regression whose
-#      only symptom is colleagues quietly not receiving links.
+# Email is no longer part of the login flow at all (changed 2026-08-04):
+# signInWithEmail in src/lib/auth.tsx uses a shared password behind a
+# one-box email form instead of a magic link, so no message ever needs to be
+# delivered to anyone. This SMTP block — and the whole "verify a domain in
+# Resend" problem it existed to solve — is dead weight while that holds.
+# `enable_confirmations = false` above is what makes signUp() return a live
+# session with zero email step, same as it always did; nothing else changed
+# there. Revive this (uncomment, fill in a verified domain's `admin_email`,
+# `supabase config push`) only if a real magic-link/OTP flow comes back.
 #
 # [auth.email.smtp]
 # enabled = true
@@ -306,7 +282,7 @@ otp_expiry = 3600
 # port = 465
 # user = "resend"
 # pass = "env(RESEND_API_KEY)"
-# admin_email = "no-reply@auth.bright.blue"
+# admin_email = "no-reply@auth.yourdomain.com"
 # sender_name = "bright.blue Connect"
 
 # Uncomment to customize email template

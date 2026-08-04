@@ -1,18 +1,20 @@
 import { useState, type FormEvent } from 'react'
-import { CheckCircle2, Loader2, Mail } from 'lucide-react'
+import { Loader2, LogIn } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
-type Status = 'idle' | 'sending' | 'sent' | 'error'
+type Status = 'idle' | 'sending' | 'error'
 
-// Replaces the old shared-access-code Gate with a real magic-link login.
-// Visual language (centered card, radial brand glow, DM Sans) carries over
-// from Gate.jsx, but the tokens are theme-aware instead of hardcoded dark.
+// Replaces the old shared-access-code Gate. Sign-in is instant (no magic
+// link, no email round trip — see signInWithEmail in lib/auth.tsx), so this
+// is a single form with no "check your inbox" step: submitting either drops
+// straight into the app (AuthGate swaps in once the session is set) or shows
+// an inline error.
 export default function LoginScreen() {
-  const { signInWithOtp } = useAuth()
+  const { signInWithEmail } = useAuth()
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
@@ -23,16 +25,15 @@ export default function LoginScreen() {
     if (!trimmed || status === 'sending') return
     setStatus('sending')
     setError('')
-    const { error: sendError } = await signInWithOtp(trimmed)
-    if (sendError) {
-      setError(sendError)
+    const { error: signInError } = await signInWithEmail(trimmed)
+    if (signInError) {
+      setError(signInError)
       setStatus('error')
       return
     }
-    setStatus('sent')
+    // Success falls through to AuthGate re-rendering on the new session;
+    // nothing else to do here.
   }
-
-  const sent = status === 'sent'
 
   return (
     <div
@@ -53,75 +54,48 @@ export default function LoginScreen() {
           <div className="text-lg font-semibold tracking-tight text-foreground">
             bright.blue <span className="font-normal text-muted-foreground">Connect</span>
           </div>
-          <div className="text-[13px] text-muted-foreground">
-            {sent ? 'One more step.' : 'Sign in to see who is working on what.'}
-          </div>
+          <div className="text-[13px] text-muted-foreground">Sign in to see who is working on what.</div>
         </div>
 
-        {sent ? (
-          <div className="flex flex-col gap-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
-              <div className="flex flex-col gap-1">
-                <div className="text-sm font-medium text-foreground">Check your inbox</div>
-                <div className="text-[13px] leading-relaxed text-muted-foreground">
-                  We sent a sign-in link to <span className="font-medium text-foreground">{email.trim()}</span>.
-                  Open it on this device to continue.
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="self-start text-[13px] font-medium text-primary underline-offset-4 hover:underline"
-              onClick={() => {
-                setStatus('idle')
-                setError('')
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="email">Work email</Label>
+            <Input
+              id="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoFocus
+              placeholder="you@bright.blue"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                if (status === 'error') setStatus('idle')
               }}
-            >
-              Use a different email
-            </button>
+              aria-invalid={status === 'error'}
+              className={cn(status === 'error' && 'border-destructive focus-visible:ring-destructive')}
+            />
+            {status === 'error' && (
+              <div className="text-xs text-destructive">{error || 'Something went wrong. Please try again.'}</div>
+            )}
           </div>
-        ) : (
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Work email</Label>
-              <Input
-                id="email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                autoFocus
-                placeholder="you@bright.blue"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value)
-                  if (status === 'error') setStatus('idle')
-                }}
-                aria-invalid={status === 'error'}
-                className={cn(status === 'error' && 'border-destructive focus-visible:ring-destructive')}
-              />
-              {status === 'error' && (
-                <div className="text-xs text-destructive">{error || 'Something went wrong. Please try again.'}</div>
-              )}
-            </div>
-            <Button type="submit" disabled={!email.trim() || status === 'sending'} className="gap-2">
-              {status === 'sending' ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  Sending link…
-                </>
-              ) : (
-                <>
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Email me a link
-                </>
-              )}
-            </Button>
-            <p className="text-center text-[12px] text-muted-foreground">
-              No password needed — we'll email you a one-time sign-in link.
-            </p>
-          </form>
-        )}
+          <Button type="submit" disabled={!email.trim() || status === 'sending'} className="gap-2">
+            {status === 'sending' ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Signing in…
+              </>
+            ) : (
+              <>
+                <LogIn className="h-4 w-4" aria-hidden />
+                Continue
+              </>
+            )}
+          </Button>
+          <p className="text-center text-[12px] text-muted-foreground">
+            First time? Just enter your work email — your account is created automatically.
+          </p>
+        </form>
       </div>
     </div>
   )
