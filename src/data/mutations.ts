@@ -360,6 +360,35 @@ export function useSubmitFeatureRequest() {
   })
 }
 
+export function useResolveFeatureRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      resolution
+    }: {
+      id: string
+      resolution: 'shipped' | 'declined' | null
+    }) => {
+      const patch =
+        resolution === null
+          ? { resolution: null, resolved_at: null }
+          : { resolution, resolved_at: new Date().toISOString() }
+      const { data, error } = await supabase
+        .from('feature_requests')
+        .update(patch)
+        .eq('id', id)
+        .select('id')
+      return requireRows(
+        data,
+        error,
+        resolution ? 'resolve this feature request' : 'reopen this feature request'
+      )[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+  })
+}
+
 export function useVoteFeatureRequest() {
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -448,6 +477,58 @@ export function useSaveDocument() {
             .select('id')
         : await supabase.from('documents').insert(doc).select('id')
       return requireRows(data, error, 'save documents')[0]
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.documents })
+      invalidateTasks(qc)
+    }
+  })
+}
+
+/**
+ * Archive is the reversible delete; hard DELETE is admin-only in the database.
+ * Unlinking every task on archive matches Update 4 — chips disappear because
+ * `task_documents` rows go away, not because the UI filters around them.
+ */
+export function useArchiveDocument() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, archived }: { id: string; archived: boolean }) => {
+      const { data, error } = await supabase
+        .from('documents')
+        .update({ archived_at: archived ? new Date().toISOString() : null })
+        .eq('id', id)
+        .select('id')
+      const row = requireRows(
+        data,
+        error,
+        archived ? 'delete this document' : 'restore this document'
+      )[0]
+
+      if (archived) {
+        const { error: unlinkError } = await supabase
+          .from('task_documents')
+          .delete()
+          .eq('document_id', id)
+        if (unlinkError) throw new Error(unlinkError.message)
+      }
+
+      return row
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.documents })
+      invalidateTasks(qc)
+    }
+  })
+}
+
+/** Admin-only hard delete. Cascades every `task_documents` link with the row. */
+export function useDeleteDocument() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.from('documents').delete().eq('id', id).select('id')
+      return requireRows(data, error, 'delete documents')[0]
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: queryKeys.documents })

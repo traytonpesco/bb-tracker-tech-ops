@@ -4,6 +4,7 @@ import { Download, FileCode2, FileText, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useDocuments, useInitiatives } from '@/data/queries'
 import { HtmlDocFrame } from './HtmlDocFrame'
+import { DeleteDocumentControl } from './DeleteDocumentControl'
 import { downloadDocumentFile, formatLabel, renderMarkdown } from './docFile'
 
 export interface DocumentViewerProps {
@@ -148,7 +149,7 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {doc ? (
             doc.format === 'html' ? (
-              <HtmlDocFrame html={doc.body} title={title} className="h-[calc(100vh-11rem)]" />
+              <HtmlDocFrame html={doc.body} title={title} className="h-[calc(100vh-14rem)]" />
             ) : (
               <article className="prd-preview" dangerouslySetInnerHTML={{ __html: rendered }} />
             )
@@ -158,6 +159,15 @@ export function DocumentViewer({ documentId, onClose }: DocumentViewerProps) {
             </p>
           )}
         </div>
+
+        {doc && (
+          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 px-6 py-3 dark:border-slate-800">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Deleting removes this document from every linked task.
+            </p>
+            <DeleteDocumentControl documentId={doc.id} title={doc.title} onDeleted={onClose} />
+          </footer>
+        )}
       </aside>
     </div>,
     document.body

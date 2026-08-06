@@ -141,6 +141,20 @@ async function main() {
   await check('member cannot delete a task', 'silent-refusal', () =>
     m.from('tasks').delete().eq('id', scratchTaskId).select('id'))
 
+  const scratchDocId = '99999999-0000-4000-8000-00000000doc1'
+  await service.from('documents').delete().eq('id', scratchDocId)
+  const { error: scratchDocError } = await service.from('documents').insert({
+    id: scratchDocId,
+    initiative_id: scratchId,
+    title: 'RLS scratch doc',
+    format: 'md',
+    body: 'probe'
+  })
+  if (scratchDocError) throw new Error(`scratch doc insert: ${scratchDocError.message}`)
+
+  await check('member cannot hard-delete a document', 'silent-refusal', () =>
+    m.from('documents').delete().eq('id', scratchDocId).select('id'))
+
   console.log('\n--- MEMBER: privilege escalation ---')
 
   // The escalation path that the hidden-button audit cannot see. `authenticated`
@@ -169,6 +183,9 @@ async function main() {
 
   await check('member CAN add their own note', 'allowed', () =>
     m.from('task_notes').insert({ task_id: scratchTaskId, author_id: member.userId, body: 'mine' }).select('id'))
+
+  await check('member CAN archive a document (soft delete)', 'allowed', () =>
+    m.from('documents').update({ archived_at: new Date().toISOString() }).eq('id', scratchDocId).select('id'))
 
   await check('member CAN submit a feature request', 'allowed', async () => {
     const result = await m.from('feature_requests').insert({
@@ -204,6 +221,12 @@ async function main() {
       description: 'should not land'
     }).select('id'))
 
+  await check('member cannot resolve a feature request', 'silent-refusal', () =>
+    m.from('feature_requests')
+      .update({ resolution: 'shipped', resolved_at: new Date().toISOString() })
+      .eq('id', scratchFeatureRequestId)
+      .select('id'))
+
   await check('member CAN read every initiative', 'allowed', () =>
     m.from('initiatives').select('id, name'))
 
@@ -218,8 +241,17 @@ async function main() {
   await check('admin CAN set initiative start_date (§11.1)', 'allowed', () =>
     a.from('initiatives').update({ start_date: '2026-07-01' }).eq('id', scratchId).select('id'))
 
+  await check('admin CAN hard-delete a document', 'allowed', () =>
+    a.from('documents').delete().eq('id', scratchDocId).select('id'))
+
   await check('admin CAN delete an initiative', 'allowed', () =>
     a.from('initiatives').delete().eq('id', scratchId).select('id'))
+
+  await check('admin CAN resolve a feature request', 'allowed', () =>
+    a.from('feature_requests')
+      .update({ resolution: 'shipped', resolved_at: new Date().toISOString() })
+      .eq('id', scratchFeatureRequestId)
+      .select('id'))
 
   // Escalation must be verified as *state*, not just as a rejected call: a
   // partially-applied write would leave a member permanently admin.

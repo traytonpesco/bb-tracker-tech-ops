@@ -6,6 +6,7 @@ import Avatar from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
+import { BrandLogo } from './BrandLogo'
 import { SidebarTree } from './SidebarTree'
 
 const STORAGE_KEY = 'bbct.sidebar.collapsed.v1'
@@ -73,11 +74,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       aria-label="Main navigation"
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-1 px-1.5">
-        {!collapsed && (
-          <span className="truncate pl-1 text-sm font-semibold tracking-tight">
-            bright.blue <span className="font-normal text-slate-400">Connect</span>
-          </span>
-        )}
+        {!collapsed && <BrandLogo className="pl-0.5" />}
         <button
           type="button"
           onClick={onToggle}

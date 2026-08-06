@@ -27,6 +27,7 @@ import {
 import { useTaskPanel } from '@/components/task/TaskPanelProvider'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
+import { DeleteDocumentControl } from '@/components/documents/DeleteDocumentControl'
 import { setDocDragData } from '@/components/documents/docDrag'
 import { useDocDropTarget } from '@/components/documents/useDocDropTarget'
 
@@ -217,7 +218,7 @@ function DocumentsNode({
   initiative: InitiativeRow
   expansion: Expansion
 }) {
-  const { openDocument, openDocumentId } = useDocumentPanel()
+  const { openDocument, openDocumentId, close } = useDocumentPanel()
   const docs = initiative.documents
   const nodeId = `docs:${initiative.id}`
   const open = expansion.isOpen(nodeId)
@@ -270,29 +271,39 @@ function DocumentsNode({
             </li>
           ) : (
             docs.map((doc) => (
-              <li key={doc.id} className="pl-5">
-                <button
-                  type="button"
-                  draggable
-                  onDragStart={(event) => {
-                    setDocDragData(event.dataTransfer, {
-                      docId: doc.id,
-                      initiativeId: initiative.id
-                    })
-                    setDraggingDocId(doc.id)
-                    event.stopPropagation()
-                  }}
-                  onDragEnd={() => setDraggingDocId(null)}
-                  onClick={() => openDocument(doc.id)}
-                  title={`${doc.title} — drag onto a task to attach`}
-                  className={cn(
-                    'flex min-w-0 w-full cursor-grab items-center rounded-md px-1.5 py-1 text-left text-[12.5px] transition-colors active:cursor-grabbing',
-                    openDocumentId === doc.id ? rowCurrent : rowIdle,
-                    draggingDocId === doc.id && 'opacity-40'
-                  )}
-                >
-                  <span className="truncate">{doc.title}</span>
-                </button>
+              <li key={doc.id} className="group/doc pl-5">
+                <div className="relative flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    draggable
+                    onDragStart={(event) => {
+                      setDocDragData(event.dataTransfer, {
+                        docId: doc.id,
+                        initiativeId: initiative.id
+                      })
+                      setDraggingDocId(doc.id)
+                      event.stopPropagation()
+                    }}
+                    onDragEnd={() => setDraggingDocId(null)}
+                    onClick={() => openDocument(doc.id)}
+                    title={`${doc.title} — drag onto a task to attach`}
+                    className={cn(
+                      'flex min-w-0 flex-1 cursor-grab items-center rounded-md px-1.5 py-1 text-left text-[12.5px] transition-colors active:cursor-grabbing',
+                      openDocumentId === doc.id ? rowCurrent : rowIdle,
+                      draggingDocId === doc.id && 'opacity-40'
+                    )}
+                  >
+                    <span className="truncate">{doc.title}</span>
+                  </button>
+                  <DeleteDocumentControl
+                    documentId={doc.id}
+                    title={doc.title}
+                    variant="icon"
+                    onDeleted={() => {
+                      if (openDocumentId === doc.id) close()
+                    }}
+                  />
+                </div>
               </li>
             ))
           )}

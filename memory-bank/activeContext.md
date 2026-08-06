@@ -410,10 +410,10 @@ exercised manually on `:5173`.
   authenticated screen (`FeatureRequestWidget` in `App.tsx`).
 - **Fields:** title (required), description (required), use case (optional),
   `page_path` (auto-captured from the router), `author_id` + `created_at`.
-- **Backend:** migration `20260804141728_feature_requests.sql` — append-only for
-  members (insert + read own row so `requireRows` works); admins see the full
-  queue via RLS. **No in-app admin UI** — review in Supabase Table Editor →
-  `feature_requests`, sort by `created_at desc`.
+- **Backend:** migrations `20260804141728_feature_requests.sql` and
+  `20260804155343_feature_request_votes.sql` — members insert and read the full
+  queue; resolution (`shipped` / `declined`) is written from the Supabase Table
+  Editor (service_role), surfaced read-only on `/features`.
 - **Out of product scope** (does not answer the three core questions) but
   intentionally shipped as a lightweight feedback pipe.
 
@@ -464,8 +464,6 @@ logging in*.
 - **`/archive`** — archive works in the slide-over; no list/restore route yet.
 - **`/calendar`** — component exists, no route.
 - **Document archive** — no soft-delete mutation from the UI yet.
-- **Feature-request triage UI** — manual in Supabase for now.
-
 ### Merge / deploy checklist
 
 - [ ] All migrations applied on cloud

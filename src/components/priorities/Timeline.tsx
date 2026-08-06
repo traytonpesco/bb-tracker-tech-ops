@@ -25,8 +25,9 @@ import { PageState, errorText } from '@/routes/cells'
 
 type Zoom = 'week' | 'month' | 'quarter'
 
-// Zoom is a scale choice, not a window choice: the axis always spans every
-// dated thing it draws, and these only set how wide one day is.
+// Week zoom is scale-only; month and quarter also enforce a minimum calendar
+// window (the current month or quarter) so their headers aren't truncated to
+// however far the nearest due date happens to reach.
 const PX_PER_DAY: Record<Zoom, number> = { week: 36, month: 14, quarter: 5 }
 const ZOOMS: Zoom[] = ['week', 'month', 'quarter']
 
@@ -62,7 +63,7 @@ interface TimelineEntry {
 export function Timeline({ rows }: { rows: InitiativeRow[] }) {
   const { data: tasks, isLoading, error } = useAllTasks()
   const { openTask } = useTaskPanel()
-  const [zoom, setZoom] = useState<Zoom>('month')
+  const [zoom, setZoom] = useState<Zoom>('week')
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [hovered, setHovered] = useState<string | null>(null)
 
@@ -82,10 +83,10 @@ export function Timeline({ rows }: { rows: InitiativeRow[] }) {
 
   const todayKey = toKey(new Date())
 
-  // The axis window: wide enough for every bar edge, every marker and today,
-  // snapped out to whole weeks so the weekend shading and week ticks align.
-  // A marker due outside its initiative's bar still lands on the axis — that
-  // is the view doing its job (§11.1), not a layout bug to clip.
+  // The axis window: wide enough for every bar edge, every marker and today.
+  // Month/quarter zoom also floor to the current calendar period so the axis
+  // isn't clipped to the latest due date alone. Snapped out to whole weeks so
+  // weekend shading and week ticks align.
   const days = useMemo(() => {
     const keys = [todayKey]
     for (const e of entries) {
@@ -93,9 +94,26 @@ export function Timeline({ rows }: { rows: InitiativeRow[] }) {
       for (const t of e.tasks) if (t.due_date) keys.push(t.due_date)
     }
     keys.sort()
-    const start = parseDay(keys[0])
+    let start = parseDay(keys[0])
+    let end = parseDay(keys[keys.length - 1])
+
+    const today = parseDay(todayKey)
+    if (zoom === 'month') {
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
+      const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
+      if (monthStart < start) start = monthStart
+      if (monthEnd > end) end = monthEnd
+    } else if (zoom === 'quarter') {
+      const quarterStartMonth = Math.floor(today.getMonth() / 3) * 3
+      const quarterStart = new Date(today.getFullYear(), quarterStartMonth, 1)
+      const quarterEnd = new Date(today.getFullYear(), quarterStartMonth + 3, 0)
+      if (quarterStart < start) start = quarterStart
+      if (quarterEnd > end) end = quarterEnd
+    }
+
+    start = new Date(start)
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7)) // back to Monday
-    const end = parseDay(keys[keys.length - 1])
+    end = new Date(end)
     // Out to Sunday, plus two days so a trailing `!n` on a late bar is not clipped.
     end.setDate(end.getDate() + ((7 - end.getDay()) % 7) + 2)
     const out: Date[] = []
@@ -105,7 +123,7 @@ export function Timeline({ rows }: { rows: InitiativeRow[] }) {
       cursor.setDate(cursor.getDate() + 1)
     }
     return out
-  }, [entries, todayKey])
+  }, [entries, todayKey, zoom])
 
   const months = useMemo(() => {
     const segs: { key: string; label: string; days: number; containsToday: boolean }[] = []

@@ -1,12 +1,19 @@
 import { useState } from 'react'
 import { Lightbulb, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/lib/auth'
 import Avatar from '@/components/Avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TaskRowShell } from '@/components/task/TaskRowShell'
 import { ErrorBanner, errorMessage } from '@/components/task/fields'
-import { useVoteFeatureRequest } from '@/data/mutations'
-import { useFeatureRequests, type FeatureRequestRow, type FeatureRequestVote } from '@/data/queries'
+import { useResolveFeatureRequest, useVoteFeatureRequest } from '@/data/mutations'
+import {
+  useFeatureRequests,
+  type FeatureRequestResolution,
+  type FeatureRequestRow,
+  type FeatureRequestVote
+} from '@/data/queries'
 import { PageState, errorText } from './cells'
 
 function formatSubmittedAt(iso: string) {
@@ -15,6 +22,38 @@ function formatSubmittedAt(iso: string) {
     day: 'numeric',
     year: 'numeric'
   })
+}
+
+function sortFeatureRequests(rows: FeatureRequestRow[]) {
+  return [...rows].sort((a, b) => {
+    if (a.resolution === null && b.resolution !== null) return -1
+    if (a.resolution !== null && b.resolution === null) return 1
+    if (a.resolution === null && b.resolution === null) {
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    }
+    return new Date(b.resolved_at ?? 0).getTime() - new Date(a.resolved_at ?? 0).getTime()
+  })
+}
+
+function ResolutionBadge({ resolution }: { resolution: FeatureRequestResolution }) {
+  if (resolution === 'shipped') {
+    return (
+      <Badge
+        variant="outline"
+        className="border-emerald-200 bg-emerald-50 px-2 py-0 text-[11px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400"
+      >
+        Shipped
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="px-2 py-0 text-[11px] font-medium text-slate-500 dark:text-slate-400"
+    >
+      Declined
+    </Badge>
+  )
 }
 
 export default function Features() {
@@ -51,7 +90,7 @@ export default function Features() {
         </PageState>
       ) : (
         <ul className="flex flex-col gap-2">
-          {data.map((row) => (
+          {sortFeatureRequests(data).map((row) => (
             <FeatureRequestCard key={row.id} row={row} onError={setActionError} />
           ))}
         </ul>
@@ -67,8 +106,12 @@ function FeatureRequestCard({
   row: FeatureRequestRow
   onError: (message: string | null) => void
 }) {
+  const { profile } = useAuth()
+  const isAdmin = Boolean(profile?.is_admin)
   const vote = useVoteFeatureRequest()
+  const resolve = useResolveFeatureRequest()
   const authorName = row.author.name || row.author.email
+  const isResolved = row.resolution !== null
 
   const castVote = (next: FeatureRequestVote) => {
     const voteValue = row.myVote === next ? null : next
@@ -76,6 +119,39 @@ function FeatureRequestCard({
     vote.mutate(
       { requestId: row.id, vote: voteValue },
       { onError: (err) => onError(errorMessage(err)) }
+    )
+  }
+
+  const setResolution = (resolution: FeatureRequestResolution | null) => {
+    onError(null)
+    resolve.mutate(
+      { id: row.id, resolution },
+      { onError: (err) => onError(errorMessage(err)) }
+    )
+  }
+
+  if (isResolved && row.resolution) {
+    return (
+      <li>
+        <TaskRowShell className="py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
+            <ResolutionBadge resolution={row.resolution} />
+            {isAdmin && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                disabled={resolve.isPending}
+                onClick={() => setResolution(null)}
+              >
+                Reopen
+              </Button>
+            )}
+          </div>
+        </TaskRowShell>
+      </li>
     )
   }
 
@@ -92,7 +168,33 @@ function FeatureRequestCard({
             onDown={() => castVote(-1)}
           />
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
+              {isAdmin && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11px]"
+                    disabled={resolve.isPending}
+                    onClick={() => setResolution('shipped')}
+                  >
+                    Ship
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11px]"
+                    disabled={resolve.isPending}
+                    onClick={() => setResolution('declined')}
+                  >
+                    Decline
+                  </Button>
+                </>
+              )}
+            </div>
             <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
               {row.description}
             </p>

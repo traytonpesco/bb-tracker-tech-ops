@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { BrandLogo } from '@/components/layout/BrandLogo'
 import { cn } from '@/lib/utils'
 
 type Status = 'idle' | 'sending' | 'error'
@@ -51,9 +52,10 @@ export default function LoginScreen() {
 
       <div className="relative flex w-full max-w-[380px] flex-col gap-6 rounded-3xl border border-border bg-card/90 p-8 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-300">
         <div className="flex flex-col gap-1.5">
-          <div className="text-lg font-semibold tracking-tight text-foreground">
-            bright.blue <span className="font-normal text-muted-foreground">Connect</span>
-          </div>
+          <BrandLogo
+            markClassName="h-9 w-9 rounded-xl"
+            wordmarkClassName="text-lg text-foreground"
+          />
           <div className="text-[13px] text-muted-foreground">Sign in to see who is working on what.</div>
         </div>
 

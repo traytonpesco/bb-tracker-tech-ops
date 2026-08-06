@@ -28,16 +28,16 @@ export const STATUSES: Array<{ id: TaskStatus; label: string; dot: string; activ
     active: 'bg-primary text-primary-foreground'
   },
   {
-    id: 'blocked',
-    label: 'Blocked',
-    dot: 'bg-red-500',
-    active: 'bg-red-600 text-white'
-  },
-  {
     id: 'done',
     label: 'Done',
     dot: 'bg-emerald-500',
     active: 'bg-emerald-600 text-white'
+  },
+  {
+    id: 'blocked',
+    label: 'Blocked',
+    dot: 'bg-red-500',
+    active: 'bg-red-600 text-white'
   }
 ]
 

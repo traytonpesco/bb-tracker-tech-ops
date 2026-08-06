@@ -6,8 +6,8 @@
 //
 // Rows open through `useDocumentPanel()`, the same viewer every other surface
 // uses, so there is exactly one rendering path: HTML in the opaque-origin
-// sandbox, markdown sanitized inline (plan §3). No removal affordance lives
-// here — archiving is the only safe delete and there is no mutation for it yet.
+// sandbox, markdown sanitized inline (plan §3). Delete archives the document
+// and unlinks it from every task — the only safe delete path (Update 4).
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { FileCode2, FileText, Plus, Search, X } from 'lucide-react'
@@ -25,6 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useDocuments, useInitiatives, type DocumentRecord } from '@/data/queries'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
+import { DeleteDocumentControl } from '@/components/documents/DeleteDocumentControl'
 import { formatUpdatedAt } from '@/components/documents/docFile'
 import { PageState, cellClass, errorText, headClass } from './cells'
 
@@ -169,6 +170,7 @@ export default function Docs() {
               <TableHead className={cn(headClass, 'w-64')}>Initiative</TableHead>
               <TableHead className={cn(headClass, 'w-20')}>Format</TableHead>
               <TableHead className={cn(headClass, 'w-28 text-right')}>Updated</TableHead>
+              <TableHead className={cn(headClass, 'w-16')} />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -177,7 +179,7 @@ export default function Docs() {
               return (
                 <TableRow
                   key={doc.id}
-                  className="cursor-pointer"
+                  className="group/doc cursor-pointer"
                   onClick={() => openDocument(doc.id)}
                 >
                   <TableCell className={cellClass}>
@@ -229,6 +231,9 @@ export default function Docs() {
                     )}
                   >
                     {formatUpdatedAt(doc.updated_at)}
+                  </TableCell>
+                  <TableCell className={cn(cellClass, 'text-right')} onClick={(e) => e.stopPropagation()}>
+                    <DeleteDocumentControl documentId={doc.id} title={doc.title} variant="icon" />
                   </TableCell>
                 </TableRow>
               )

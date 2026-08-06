@@ -584,6 +584,8 @@ export function useDocuments() {
 
 export type FeatureRequestVote = -1 | 1
 
+export type FeatureRequestResolution = 'shipped' | 'declined'
+
 export interface FeatureRequestRow {
   id: string
   title: string
@@ -591,6 +593,8 @@ export interface FeatureRequestRow {
   use_case: string | null
   page_path: string | null
   created_at: string
+  resolution: FeatureRequestResolution | null
+  resolved_at: string | null
   author: PersonRef
   upCount: number
   downCount: number
@@ -604,6 +608,8 @@ interface RawFeatureRequest {
   use_case: string | null
   page_path: string | null
   created_at: string
+  resolution: FeatureRequestResolution | null
+  resolved_at: string | null
   author: PersonRef | null
 }
 
@@ -622,7 +628,7 @@ export function useFeatureRequests() {
         supabase
           .from('feature_requests')
           .select(
-            'id, title, description, use_case, page_path, created_at, author:profiles!feature_requests_author_id_fkey(id, name, email)'
+            'id, title, description, use_case, page_path, created_at, resolution, resolved_at, author:profiles!feature_requests_author_id_fkey(id, name, email)'
           )
           .order('created_at', { ascending: false }),
         supabase.from('feature_request_votes').select('feature_request_id, voter_id, vote')
@@ -653,6 +659,8 @@ export function useFeatureRequests() {
           use_case: row.use_case,
           page_path: row.page_path,
           created_at: row.created_at,
+          resolution: row.resolution,
+          resolved_at: row.resolved_at,
           author: row.author ?? { id: '', name: '', email: '' },
           upCount: tally.up,
           downCount: tally.down,

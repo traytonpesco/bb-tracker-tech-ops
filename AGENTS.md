@@ -43,7 +43,8 @@ no passwords — `enable_signup = false` is deliberate, so never weaken auth to
 make a test pass.
 
 **Feature requests:** users submit via the bottom-right widget; rows land in
-`public.feature_requests`. Review in the Supabase dashboard (no in-app admin UI).
+`public.feature_requests`. The team reads and votes on the queue at `/features`;
+admins review and set resolution (`shipped` / `declined`) in the Supabase dashboard.
 Migration: `20260804141728_feature_requests.sql`.
 
 **Documents:** create from the sidebar Documents **+**, `/docs`, or the task

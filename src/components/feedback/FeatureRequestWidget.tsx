@@ -102,7 +102,7 @@ export function FeatureRequestWidget() {
               <DialogHeader>
                 <DialogTitle>Request a feature</DialogTitle>
                 <DialogDescription>
-                  Tell us what would make Connect more useful. Include enough detail
+                  Tell us what would make Tracker more useful. Include enough detail
                   that we could act on it later.
                 </DialogDescription>
               </DialogHeader>

@@ -87,6 +87,8 @@ export type Database = {
           description: string
           id: string
           page_path: string | null
+          resolution: string | null
+          resolved_at: string | null
           title: string
           use_case: string | null
         }
@@ -96,6 +98,8 @@ export type Database = {
           description: string
           id?: string
           page_path?: string | null
+          resolution?: string | null
+          resolved_at?: string | null
           title: string
           use_case?: string | null
         }
@@ -105,6 +109,8 @@ export type Database = {
           description?: string
           id?: string
           page_path?: string | null
+          resolution?: string | null
+          resolved_at?: string | null
           title?: string
           use_case?: string | null
         }
