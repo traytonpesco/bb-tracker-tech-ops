@@ -1,10 +1,11 @@
 // The Journey 1 table itself (plan §8). Two row flavours: a member gets a
-// static read, an admin gets the drag handle in RK — ranking is the one
-// privileged verb in the product (plan §1), and it lives entirely in that
-// column. Everything else on the row is identical for both, so the cells are
-// shared below rather than forked per role.
+// static read, an admin gets a draggable row — ranking is the one privileged
+// verb in the product (plan §1). The whole row lifts except the initiative
+// name link and the lead column, which stay clickable. Everything else on the
+// row is identical for both roles, so the cells are shared below rather than
+// forked per role.
 
-import type { ReactNode } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -50,6 +51,11 @@ import {
 // More air than the shared scaffold: this table is read from across a room,
 // not scanned like the task table one click in (plan §8).
 const rowCell = cn(cellClass, 'py-4')
+
+/** Keeps pointer-down on a link or picker from starting a row drag. */
+function cancelSortableDrag(e: PointerEvent) {
+  e.stopPropagation()
+}
 
 interface PrioritiesTableProps {
   rows: InitiativeRow[]
@@ -170,27 +176,25 @@ function SortablePriorityRow({
   })
 
   const handle = (
-    <button
-      type="button"
-      aria-label={`Drag to reorder ${row.name}`}
-      className="-ml-1 cursor-grab rounded p-0.5 text-slate-300 transition-colors hover:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing dark:text-slate-600 dark:hover:text-slate-400"
-      {...attributes}
-      {...listeners}
-    >
-      <GripVertical className="h-3.5 w-3.5" aria-hidden />
-    </button>
+    <GripVertical
+      className="-ml-1 h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600"
+      aria-hidden
+    />
   )
 
   return (
     <TableRow
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(isDragging && 'relative z-10 bg-background shadow-md hover:bg-transparent')}
+      aria-label={`Drag to reorder ${row.name}`}
+      className={cn(
+        !disabled && 'cursor-grab active:cursor-grabbing',
+        isDragging && 'relative z-10 bg-background shadow-md hover:bg-transparent'
+      )}
+      {...attributes}
+      {...listeners}
     >
       <RankCell rank={rank} handle={handle} />
-      {/* The sortable listeners live on the drag handle alone, so the lead
-          picker's chevron below is an ordinary button: it can neither start
-          a drag nor be swallowed by one. */}
       <Cells row={row} isAdmin onError={onError} />
     </TableRow>
   )
@@ -218,12 +222,13 @@ function Cells({
           <Link
             to={`/i/${row.id}`}
             className="truncate font-medium text-primary hover:underline"
+            onPointerDown={cancelSortableDrag}
           >
             {row.name}
           </Link>
         </span>
       </TableCell>
-      <TableCell className={rowCell}>
+      <TableCell className={rowCell} onPointerDown={cancelSortableDrag}>
         {isAdmin && onError ? (
           row.lead ? (
             // One target, one gesture (plan §11.3): the person navigates, the

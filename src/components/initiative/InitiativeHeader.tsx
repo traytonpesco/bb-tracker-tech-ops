@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import DocChips from '@/components/documents/DocChips'
+import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { LeadPicker } from '@/components/priorities/LeadPicker'
 import { useAuth } from '@/lib/auth'
@@ -44,6 +45,7 @@ export function InitiativeHeader({
   const confirmDue = useConfirmInitiativeDueDate()
   const deleteInitiative = useDeleteInitiative()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [createDocOpen, setCreateDocOpen] = useState(false)
   const isAdmin = Boolean(profile?.is_admin)
 
   // Every write on `initiatives` is admin-only in the database, so a member
@@ -205,6 +207,16 @@ export function InitiativeHeader({
               {row.documents.length} doc{row.documents.length === 1 ? '' : 's'}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setCreateDocOpen(true)}
+            aria-label={`New document in ${row.name}`}
+            title="New document"
+            className="flex items-center gap-1 rounded px-1 py-px text-[12px] font-medium text-slate-400 transition-colors hover:bg-slate-900/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-slate-500 dark:hover:bg-white/10"
+          >
+            <Plus className="h-3 w-3" aria-hidden />
+            {row.documents.length === 0 ? 'Add document' : 'New'}
+          </button>
         </span>
         <RiskCell
           count={row.riskCount}
@@ -251,6 +263,12 @@ export function InitiativeHeader({
           )}
         </div>
       )}
+      <NewDocumentDialog
+        open={createDocOpen}
+        onOpenChange={setCreateDocOpen}
+        defaultInitiativeId={row.id}
+        onCreated={(doc) => openDocument(doc.id)}
+      />
     </header>
   )
 }

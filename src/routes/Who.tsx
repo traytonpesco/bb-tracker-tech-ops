@@ -1,14 +1,14 @@
 // `/who/:personId` — the person lens (plan §11.2): everything one teammate
-// owns across every initiative, subtasks included, grouped by initiative in
-// rank order. Question 1 ("who is working on what") asked from the person's
+// owns across every initiative, subtasks included, ordered by initiative rank
+// then due date. Question 1 ("who is working on what") asked from the person's
 // end instead of the initiative's.
 //
 // `/who/me` resolves to the signed-in user, so "my tasks" is one stable,
 // bookmarkable link rather than a second screen — and it renders the same
 // screen as `/who/:thatPersonsId`.
 //
-// The grouped tables deliberately reuse the `/i/:id` treatment — TaskDueCell,
-// DocChips, TaskStatusSelect — so the lens is not a new dialect.
+// The table deliberately reuse the `/i/:id` treatment — TaskDueCell, DocChips,
+// TaskStatusSelect — so the lens is not a new dialect.
 
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -55,9 +55,8 @@ export default function Who() {
     )
   }
 
-  const groups = work.data ?? []
-  const all = groups.flatMap((g) => g.tasks)
-  const open = all.filter((t) => t.status !== 'done').length
+  const tasks = work.data ?? []
+  const open = tasks.filter((t) => t.status !== 'done').length
   const name = person.name || person.email
 
   return (
@@ -89,7 +88,7 @@ export default function Who() {
         </div>
       )}
 
-      {groups.length === 0 ? (
+      {tasks.length === 0 ? (
         <PageState>
           Nothing assigned to {name} right now.{' '}
           <button
@@ -101,39 +100,22 @@ export default function Who() {
           </button>
         </PageState>
       ) : (
-        <div className="flex flex-col gap-6">
-          {groups.map((group) => (
-            <section key={group.initiative.id}>
-              <h2 className="mb-1.5 flex min-w-0 items-center gap-2">
-                <span
-                  className="h-3.5 w-[3px] shrink-0 rounded-full"
-                  style={{ background: group.initiative.color }}
-                  aria-hidden
-                />
-                <Link
-                  to={`/i/${group.initiative.id}`}
-                  className="truncate text-[13.5px] font-medium text-primary hover:underline"
-                >
-                  {group.initiative.name}
-                </Link>
-              </h2>
-              <div
-                className="mb-2 grid grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_6.5rem] items-center gap-x-4 px-4"
-                aria-hidden
-              >
-                <span className={headClass}>Task</span>
-                <span className={headClass}>Due</span>
-                <span className={headClass}>Docs</span>
-                <span className={headClass}>Status</span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {group.tasks.map((task) => (
-                  <PersonWorkLine key={task.id} task={task} onError={setActionError} />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
+        <section>
+          <div
+            className="mb-2 grid grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_6.5rem] items-center gap-x-4 px-4"
+            aria-hidden
+          >
+            <span className={headClass}>Task</span>
+            <span className={headClass}>Due</span>
+            <span className={headClass}>Docs</span>
+            <span className={headClass}>Status</span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {tasks.map((task) => (
+              <PersonWorkLine key={task.id} task={task} onError={setActionError} />
+            ))}
+          </div>
+        </section>
       )}
 
       <NewTaskDialog
@@ -158,6 +140,7 @@ function PersonWorkLine({
   const updateTask = useUpdateTask()
   const isSubtask = task.parent_task_id !== null
   const done = task.status === 'done'
+  const initiative = task.initiative
 
   const changeStatus = (status: TaskStatus) => {
     onError(null)
@@ -170,32 +153,49 @@ function PersonWorkLine({
   return (
     <TaskRowShell>
       <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_6.5rem] items-center gap-x-4 text-[13.5px]">
-        <span className={cn('flex min-w-0 items-baseline gap-1.5', isSubtask && 'pl-4')}>
-          {isSubtask && (
-            <span className="shrink-0 self-center text-slate-300 dark:text-slate-600" aria-hidden>
-              –
+        <span className={cn('flex min-w-0 flex-col gap-0.5', isSubtask && 'pl-4')}>
+          {initiative && (
+            <span className="flex min-w-0 items-center gap-1.5">
+              {isSubtask && (
+                <span className="shrink-0 text-slate-300 dark:text-slate-600" aria-hidden>
+                  –
+                </span>
+              )}
+              <span
+                className="h-2.5 w-[3px] shrink-0 rounded-full"
+                style={{ background: initiative.color }}
+                aria-hidden
+              />
+              <Link
+                to={`/i/${initiative.id}`}
+                className="truncate text-[11.5px] font-medium uppercase tracking-wide text-slate-400 hover:text-primary dark:text-slate-500"
+              >
+                {initiative.name}
+              </Link>
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => openTask(task.id)}
-            className={cn(
-              'truncate text-left hover:underline',
-              done && 'text-slate-400 line-through dark:text-slate-500'
-            )}
-          >
-            {task.title}
-          </button>
-          {isSubtask && (
+          <span className="flex min-w-0 items-baseline gap-1.5">
             <button
               type="button"
-              onClick={() => openTask(task.parent_task_id!)}
-              title="Open the task this belongs to"
-              className="shrink-0 truncate text-[12px] text-slate-400 hover:text-primary dark:text-slate-500"
+              onClick={() => openTask(task.id)}
+              className={cn(
+                'truncate text-left hover:underline',
+                done && 'text-slate-400 line-through dark:text-slate-500'
+              )}
             >
-              part of {task.parentTitle ?? '…'}
+              {task.title}
             </button>
-          )}
+            {isSubtask && (
+              <button
+                type="button"
+                onClick={() => openTask(task.parent_task_id!)}
+                title="Open the task this belongs to"
+                className="shrink-0 truncate text-[12px] text-slate-400 hover:text-primary dark:text-slate-500"
+              >
+                part of {task.parentTitle ?? '…'}
+              </button>
+            )}
+          </span>
         </span>
         <span className="whitespace-nowrap">
           <TaskDueCell

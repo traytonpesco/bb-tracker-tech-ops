@@ -97,12 +97,18 @@ export function OwnerSelect({
   value,
   people,
   onChange,
-  disabled
+  disabled,
+  compact,
+  allowUnassigned = true
 }: {
   value: string | null
   people: PersonRef[]
   onChange: (next: string | null) => void
   disabled?: boolean
+  /** Smaller trigger for inline rows (subtask list, add composer). */
+  compact?: boolean
+  /** When false, the picker requires a person — used for new subtasks. */
+  allowUnassigned?: boolean
 }) {
   const selected = people.find((p) => p.id === value) ?? null
   return (
@@ -113,14 +119,24 @@ export function OwnerSelect({
     >
       {/* A div, not a span: the trigger's `[&>span]:line-clamp-1` would turn a
           span wrapper into a -webkit-box and collapse the flex row. */}
-      <SelectTrigger className={cn(controlClass, 'gap-2')} aria-label="Owner">
+      <SelectTrigger
+        className={cn(
+          controlClass,
+          'gap-2',
+          compact && 'h-8 w-[9.5rem] shrink-0 px-2 text-[13px]'
+        )}
+        aria-label="Owner"
+      >
         <div className="flex min-w-0 items-center gap-2 truncate">
           <Avatar name={selected?.name} size={20} title={selected?.name ?? 'Unassigned'} />
-          <SelectValue />
+          {!compact && <SelectValue />}
+          {compact && (
+            <span className="truncate">{selected?.name || selected?.email || 'Owner'}</span>
+          )}
         </div>
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+        {allowUnassigned && <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>}
         {people.map((p) => (
           <SelectItem key={p.id} value={p.id}>
             {p.name || p.email}

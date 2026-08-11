@@ -251,9 +251,9 @@ async function main() {
 
   console.log('\n--- Reordering still works with a second control in the row ---')
   await page.goto(APP, { waitUntil: 'networkidle' })
-  await page.waitForSelector('button[aria-label^="Drag to reorder"]', { timeout: 15000 })
+  await page.waitForSelector('tr[aria-label^="Drag to reorder"]', { timeout: 15000 })
   const orderBefore = await rowNames(page)
-  const handle = page.locator('button[aria-label^="Drag to reorder"]').first()
+  const handle = page.locator('tr[aria-label^="Drag to reorder"]').first()
   await handle.focus()
   await page.keyboard.press('Space')      // lift
   await page.waitForTimeout(300)
@@ -376,7 +376,7 @@ async function main() {
   const mAssign = await mpage.locator('button:has-text("Assign lead")').count()
   record('member sees NO lead chevron', mChevrons === 0, `${mChevrons} found`)
   record('member sees NO "Assign lead"', mAssign === 0, `${mAssign} found`)
-  const mHandles = await mpage.locator('button[aria-label^="Drag to reorder"]').count()
+  const mHandles = await mpage.locator('tr[aria-label^="Drag to reorder"]').count()
   record('member sees NO drag handle', mHandles === 0, `${mHandles} found`)
   const mRows = await mpage.locator('tbody tr').count()
   record('member still sees every initiative', mRows >= 7, `${mRows} rows`)

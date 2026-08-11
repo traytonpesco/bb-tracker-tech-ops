@@ -13,7 +13,7 @@ import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
-import { byDueDate, progressOf, riskCount } from './derive'
+import { byDueDate, byInitiativeRankThenDueDate, progressOf, riskCount } from './derive'
 
 export interface PersonRef {
   id: string
@@ -424,11 +424,9 @@ export function useArchivedTasks() {
 export interface PersonWorkTask extends TaskRow {
   /** Set on a subtask only — a bare subtask title is context-free (plan §11.2). */
   parentTitle: string | null
-}
-
-export interface PersonWorkGroup {
-  initiative: InitiativeRef
-  tasks: PersonWorkTask[]
+  /** Admin rank from `initiatives.position` — drives lens ordering (plan §11.2). */
+  initiativePosition: number
+  initiativeName: string
 }
 
 // `TASK_SELECT` plus the two things the lens needs beyond a row: the parent's
@@ -464,48 +462,47 @@ interface RawPersonWorkRow extends Omit<RawTaskRow, 'initiative'> {
  * `/who/:personId` — everything one person owns across every initiative,
  * subtasks included: a subtask is frequently where an assignment actually
  * lands, and a lens that hid them would be wrong about what somebody is doing
- * (plan §11.2). Grouped by initiative in the admin's rank order, ties by name;
- * due-date ascending within a group, undated last — the same ordering the
- * initiative table uses.
+ * (plan §11.2). Returned flat in initiative rank order, then due date within
+ * the same initiative — the same ordering `/` uses.
  */
 export function usePersonWork(personId: string | undefined) {
   return useQuery({
     queryKey: [...queryKeys.tasks, 'person', personId ?? ''] as const,
     enabled: Boolean(personId),
-    queryFn: async (): Promise<PersonWorkGroup[]> => {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select(PERSON_WORK_SELECT)
-        .eq('owner_id', personId!)
-        .is('archived_at', null)
+    queryFn: async (): Promise<PersonWorkTask[]> => {
+      const [{ data, error }, { data: ranks, error: rankError }] = await Promise.all([
+        supabase
+          .from('tasks')
+          .select(PERSON_WORK_SELECT)
+          .eq('owner_id', personId!)
+          .is('archived_at', null),
+        supabase
+          .from('initiatives')
+          .select('id, position, name')
+          .is('archived_at', null)
+          .order('position', { ascending: true })
+          .order('name', { ascending: true })
+      ])
       if (error) throw error
+      if (rankError) throw rankError
 
-      const groups = new Map<string, PersonWorkGroup & { position: number }>()
+      const rankById = new Map((ranks ?? []).map((row) => [row.id, row.position]))
+
+      const tasks: PersonWorkTask[] = []
       for (const raw of data as unknown as RawPersonWorkRow[]) {
         if (!raw.initiative) continue
-        const task: PersonWorkTask = {
+        const { id, name, color, position } = raw.initiative
+        const initiativePosition = rankById.get(id) ?? position
+        tasks.push({
           ...toTaskRow(raw as unknown as RawTaskRow),
-          parentTitle: raw.parent?.title ?? null
-        }
-        const key = raw.initiative_id
-        let group = groups.get(key)
-        if (!group) {
-          const { id, name, color, position } = raw.initiative
-          group = { initiative: { id, name, color }, position, tasks: [] }
-          groups.set(key, group)
-        }
-        group.tasks.push(task)
+          initiative: { id, name, color },
+          parentTitle: raw.parent?.title ?? null,
+          initiativePosition,
+          initiativeName: name
+        })
       }
 
-      return [...groups.values()]
-        .sort(
-          (a, b) =>
-            a.position - b.position || a.initiative.name.localeCompare(b.initiative.name)
-        )
-        .map((group) => ({
-          initiative: group.initiative,
-          tasks: group.tasks.sort(byDueDate)
-        }))
+      return tasks.sort(byInitiativeRankThenDueDate)
     }
   })
 }

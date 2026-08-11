@@ -111,3 +111,26 @@ export function byDueDate<T extends { due_date: string | null; title: string }>(
   }
   return a.title.localeCompare(b.title)
 }
+
+/** Initiative `position` ascending, ties by name — the `/` rank order (plan §4). */
+export function byInitiativeRank<
+  T extends { position: number; name: string }
+>(a: T, b: T): number {
+  if (a.position !== b.position) return a.position - b.position
+  return a.name.localeCompare(b.name)
+}
+
+/**
+ * Person-lens ordering (plan §11.2): initiative rank first, then due date
+ * within the same initiative.
+ */
+export function byInitiativeRankThenDueDate<
+  T extends { initiativePosition: number; initiativeName: string; due_date: string | null; title: string }
+>(a: T, b: T): number {
+  const rank = byInitiativeRank(
+    { position: a.initiativePosition, name: a.initiativeName },
+    { position: b.initiativePosition, name: b.initiativeName }
+  )
+  if (rank !== 0) return rank
+  return byDueDate(a, b)
+}
