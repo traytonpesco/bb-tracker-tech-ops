@@ -20,7 +20,7 @@ import { TaskRowShell } from '@/components/task/TaskRowShell'
 import { STATUSES, errorMessage, statusMeta, type TaskStatus } from '@/components/task/fields'
 import { useUpdateTask } from '@/data/mutations'
 import type { TaskRow } from '@/data/queries'
-import { PersonCell } from '@/routes/cells'
+import { PersonCell, RankMark } from '@/routes/cells'
 import { TaskDueCell } from './TaskDueCell'
 
 interface TaskKanbanProps {
@@ -78,6 +78,7 @@ function tasksByColumn(tasks: TaskRow[], order: ColumnOrder): Record<TaskStatus,
 export function TaskKanban({ rows, onError }: TaskKanbanProps) {
   const { openTask } = useTaskPanel()
   const updateTask = useUpdateTask()
+  const rankById = useMemo(() => new Map(rows.map((task, index) => [task.id, index + 1])), [rows])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeWidth, setActiveWidth] = useState<number | null>(null)
   // Drop applies status in the UI before the mutation round-trip — without this
@@ -202,6 +203,7 @@ export function TaskKanban({ rows, onError }: TaskKanbanProps) {
             label={status.label}
             dot={status.dot}
             tasks={byStatus[status.id]}
+            rankById={rankById}
             onOpenTask={openTask}
             dragDisabled={updateTask.isPending}
             activeId={activeId}
@@ -212,7 +214,12 @@ export function TaskKanban({ rows, onError }: TaskKanbanProps) {
       <DragOverlay modifiers={[snapCenterToCursor]} dropAnimation={null}>
         {activeTask ? (
           <div style={activeWidth ? { width: activeWidth } : undefined}>
-            <KanbanCard task={activeTask} onOpen={() => {}} isOverlay />
+            <KanbanCard
+              task={activeTask}
+              rank={rankById.get(activeTask.id)}
+              onOpen={() => {}}
+              isOverlay
+            />
           </div>
         ) : null}
       </DragOverlay>
@@ -231,6 +238,7 @@ function KanbanColumn({
   label,
   dot,
   tasks,
+  rankById,
   onOpenTask,
   dragDisabled,
   activeId
@@ -239,6 +247,7 @@ function KanbanColumn({
   label: string
   dot: string
   tasks: TaskRow[]
+  rankById: Map<string, number>
   onOpenTask: (id: string) => void
   dragDisabled: boolean
   activeId: string | null
@@ -267,6 +276,7 @@ function KanbanColumn({
           <DraggableKanbanCard
             key={task.id}
             task={task}
+            rank={rankById.get(task.id)}
             onOpen={() => onOpenTask(task.id)}
             disabled={dragDisabled}
             isActive={activeId === task.id}
@@ -279,11 +289,13 @@ function KanbanColumn({
 
 function DraggableKanbanCard({
   task,
+  rank,
   onOpen,
   disabled,
   isActive
 }: {
   task: TaskRow
+  rank?: number
   onOpen: () => void
   disabled: boolean
   isActive: boolean
@@ -303,18 +315,20 @@ function DraggableKanbanCard({
   // stack with the overlay (and do not translate it; the overlay follows).
   return (
     <div ref={setNodeRef} className={cn((isDragging || isActive) && 'invisible')}>
-      <KanbanCard task={task} onOpen={onOpen} dragHandleProps={{ ...attributes, ...listeners }} />
+      <KanbanCard task={task} rank={rank} onOpen={onOpen} dragHandleProps={{ ...attributes, ...listeners }} />
     </div>
   )
 }
 
 function KanbanCard({
   task,
+  rank,
   onOpen,
   dragHandleProps,
   isOverlay
 }: {
   task: TaskRow
+  rank?: number
   onOpen: () => void
   dragHandleProps?: Record<string, unknown>
   isOverlay?: boolean
@@ -329,20 +343,23 @@ function KanbanCard({
       {...dragHandleProps}
     >
       <div className="flex flex-col gap-2 text-[13px]">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onOpen()
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          className={cn(
-            'truncate text-left font-medium hover:underline',
-            done && 'text-slate-400 line-through dark:text-slate-500'
-          )}
-        >
-          {task.title}
-        </button>
+        <div className="flex min-w-0 items-start gap-2">
+          {rank !== undefined && <RankMark rank={rank} />}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpen()
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className={cn(
+              'min-w-0 flex-1 truncate text-left font-medium hover:underline',
+              done && 'text-slate-400 line-through dark:text-slate-500'
+            )}
+          >
+            {task.title}
+          </button>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <PersonCell person={task.owner} fallback="unassigned" />
           <TaskDueCell

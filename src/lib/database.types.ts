@@ -306,6 +306,7 @@ export type Database = {
       tasks: {
         Row: {
           archived_at: string | null
+          assigned_by: string | null
           created_at: string
           created_by: string | null
           due_confirmed_at: string | null
@@ -321,6 +322,7 @@ export type Database = {
         }
         Insert: {
           archived_at?: string | null
+          assigned_by?: string | null
           created_at?: string
           created_by?: string | null
           due_confirmed_at?: string | null
@@ -336,6 +338,7 @@ export type Database = {
         }
         Update: {
           archived_at?: string | null
+          assigned_by?: string | null
           created_at?: string
           created_by?: string | null
           due_confirmed_at?: string | null
@@ -350,6 +353,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "tasks_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tasks_created_by_fkey"
             columns: ["created_by"]

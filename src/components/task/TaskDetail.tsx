@@ -365,6 +365,18 @@ function TaskDetailPanel({ taskId, onClose }: { taskId: string; onClose: () => v
                 </Link>
               )}
             </span>
+            {task.owner && task.assignedBy && (
+              <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                Assigned by{' '}
+                <Link
+                  to={`/who/${task.assignedBy.id}`}
+                  onClick={onClose}
+                  className="font-medium text-slate-600 hover:text-primary dark:text-slate-300"
+                >
+                  {task.assignedBy.name || task.assignedBy.email}
+                </Link>
+              </span>
+            )}
           </div>
           {/* The depth trigger forces a subtask into its parent's initiative,
               so offering the picker on one would offer a write that lands

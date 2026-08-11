@@ -10,7 +10,7 @@ import { errorMessage, type TaskStatus } from '@/components/task/fields'
 import { useUpdateTask } from '@/data/mutations'
 import { isAtRisk } from '@/data/derive'
 import type { TaskRow } from '@/data/queries'
-import { PersonCell, headClass } from '@/routes/cells'
+import { PersonCell, RankMark, headClass } from '@/routes/cells'
 import { AddSubtaskRow } from './AddSubtaskRow'
 import { TaskDueCell } from './TaskDueCell'
 import { TaskStatusSelect } from './TaskStatusSelect'
@@ -48,9 +48,10 @@ export function TaskTable({ rows, onError }: TaskTableProps) {
   return (
     <div>
       <div
-        className="mb-2 grid grid-cols-[minmax(0,1fr)_7rem_3rem_6.5rem_3.5rem_6.5rem] items-center gap-x-4 px-4"
+        className="mb-2 grid grid-cols-[2rem_minmax(0,1fr)_7rem_3rem_6.5rem_3.5rem_6.5rem] items-center gap-x-4 px-4"
         aria-hidden
       >
+        <span className={cn(headClass, 'px-0 text-center')}>RK</span>
         <span className={headClass}>Task</span>
         <span className={headClass}>Owner</span>
         <span className={cn(headClass, 'text-right')}>Sub</span>
@@ -59,12 +60,13 @@ export function TaskTable({ rows, onError }: TaskTableProps) {
         <span className={headClass}>Status</span>
       </div>
       <div className="flex flex-col gap-2">
-        {rows.flatMap((task) => {
+        {rows.flatMap((task, index) => {
           const isOpen = expanded.has(task.id)
           return [
             <TaskLine
               key={task.id}
               task={task}
+              rank={index + 1}
               expanded={isOpen}
               onToggle={task.subTotal > 0 ? () => toggle(task.id) : undefined}
               onOpen={() => openTask(task.id)}
@@ -95,6 +97,7 @@ export function TaskTable({ rows, onError }: TaskTableProps) {
 
 function TaskLine({
   task,
+  rank,
   indented,
   expanded,
   onToggle,
@@ -103,6 +106,7 @@ function TaskLine({
   onError
 }: {
   task: TaskRow
+  rank?: number
   indented?: boolean
   expanded?: boolean
   onToggle?: () => void
@@ -129,7 +133,10 @@ function TaskLine({
 
   return (
     <TaskRowShell className={cn(indented ? 'ml-4' : undefined, dropClassName)} {...dropProps}>
-      <div className="grid grid-cols-[minmax(0,1fr)_7rem_3rem_6.5rem_3.5rem_6.5rem] items-center gap-x-4 text-[13.5px]">
+      <div className="grid grid-cols-[2rem_minmax(0,1fr)_7rem_3rem_6.5rem_3.5rem_6.5rem] items-center gap-x-4 text-[13.5px]">
+        <span className="flex justify-center">
+          {rank !== undefined ? <RankMark rank={rank} /> : null}
+        </span>
         <span className={cn('flex min-w-0 items-center gap-1', indented && 'pl-4')}>
           {indented ? (
             <span

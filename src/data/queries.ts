@@ -70,6 +70,8 @@ export interface TaskRow {
   parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
+  assigned_by: string | null
+  assignedBy: PersonRef | null
   initiative: InitiativeRef | null
   documents: DocumentRef[]
   /** Always `[]` on a subtask — depth stops at two tiers of task (plan §4). */
@@ -236,13 +238,15 @@ export function useInitiatives() {
 // Tasks
 // ---------------------------------------------------------------------------
 
-// `tasks` references `profiles` twice (owner_id, created_by), so the owner embed
-// must name its constraint or PostgREST refuses the request as an ambiguous
-// relationship. Learned the hard way; do not shorten it back to `profiles(...)`.
+// `tasks` references `profiles` three times (owner_id, created_by, assigned_by),
+// so every embed must name its constraint or PostgREST refuses the request as
+// an ambiguous relationship. Learned the hard way; do not shorten any back to
+// `profiles(...)`.
 const TASK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, parent_task_id, owner_id,
+  initiative_id, parent_task_id, owner_id, assigned_by,
   owner:profiles!tasks_owner_id_fkey(id, name, email),
+  assignedBy:profiles!tasks_assigned_by_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color),
   task_documents(linked_at, document:documents(id, title, format, archived_at))
 ` as const
@@ -259,6 +263,8 @@ interface RawTaskRow {
   parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
+  assigned_by: string | null
+  assignedBy: PersonRef | null
   initiative: InitiativeRef | null
   task_documents: Array<{
     linked_at: string
@@ -279,6 +285,8 @@ function toTaskRow(row: RawTaskRow): TaskRow {
     parent_task_id: row.parent_task_id,
     owner_id: row.owner_id,
     owner: row.owner,
+    assigned_by: row.assigned_by,
+    assignedBy: row.assignedBy,
     initiative: row.initiative,
     documents: (row.task_documents ?? [])
       // Attachment order is what the stacked chips render, and it is the only
@@ -427,6 +435,8 @@ export interface PersonWorkTask extends TaskRow {
   /** Admin rank from `initiatives.position` — drives lens ordering (plan §11.2). */
   initiativePosition: number
   initiativeName: string
+  /** 1-based rank on `/`, ties broken by name — shown beside the initiative label. */
+  initiativeRank: number
 }
 
 // `TASK_SELECT` plus the two things the lens needs beyond a row: the parent's
@@ -446,8 +456,9 @@ export interface PersonWorkTask extends TaskRow {
 // through the foreign-key column names the to-one direction unambiguously.
 const PERSON_WORK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, parent_task_id, owner_id,
+  initiative_id, parent_task_id, owner_id, assigned_by,
   owner:profiles!tasks_owner_id_fkey(id, name, email),
+  assignedBy:profiles!tasks_assigned_by_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color, position),
   parent:parent_task_id(id, title),
   task_documents(linked_at, document:documents(id, title, format, archived_at))
@@ -487,6 +498,7 @@ export function usePersonWork(personId: string | undefined) {
       if (rankError) throw rankError
 
       const rankById = new Map((ranks ?? []).map((row) => [row.id, row.position]))
+      const displayRankById = new Map((ranks ?? []).map((row, index) => [row.id, index + 1]))
 
       const tasks: PersonWorkTask[] = []
       for (const raw of data as unknown as RawPersonWorkRow[]) {
@@ -498,7 +510,8 @@ export function usePersonWork(personId: string | undefined) {
           initiative: { id, name, color },
           parentTitle: raw.parent?.title ?? null,
           initiativePosition,
-          initiativeName: name
+          initiativeName: name,
+          initiativeRank: displayRankById.get(id) ?? initiativePosition
         })
       }
 

@@ -27,7 +27,7 @@ import { useTaskPanel } from '@/components/task/TaskPanelProvider'
 import { useAuth } from '@/lib/auth'
 import { useUpdateTask } from '@/data/mutations'
 import { usePersonWork, useProfiles, type PersonWorkTask } from '@/data/queries'
-import { PageState, errorText, headClass } from './cells'
+import { PageState, RankMark, errorText, headClass } from './cells'
 
 export default function Who() {
   const { personId } = useParams<{ personId: string }>()
@@ -161,6 +161,7 @@ function PersonWorkLine({
                   –
                 </span>
               )}
+              <RankMark rank={task.initiativeRank} />
               <span
                 className="h-2.5 w-[3px] shrink-0 rounded-full"
                 style={{ background: initiative.color }}

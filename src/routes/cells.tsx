@@ -117,3 +117,12 @@ export function errorText(error: unknown): string {
 export const headClass =
   'h-9 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500'
 export const cellClass = 'px-3 py-2.5 align-middle text-[13.5px]'
+
+/** Muted rank number — matches the RK column on `/` (plan §8). */
+export function RankMark({ rank }: { rank: number }) {
+  return (
+    <span className="inline-flex w-5 shrink-0 justify-center tabular-nums text-slate-400 dark:text-slate-500">
+      {rank}
+    </span>
+  )
+}
