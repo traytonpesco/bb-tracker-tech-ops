@@ -74,6 +74,9 @@ function ResolutionBadge({ resolution }: { resolution: FeatureRequestResolution 
 export default function Features() {
   const { data, isLoading, error } = useFeatureRequests()
   const [actionError, setActionError] = useState<string | null>(null)
+  // Zero doubles as "not loaded yet" and "nothing failed but the queue is empty";
+  // neither is worth a figure beside the title, and the empty state already says so.
+  const openCount = data?.filter((row) => row.resolution === null).length ?? 0
 
   useFeatureRunSync(data?.some((row) => isRunActive(row.run)) ?? false)
 
@@ -84,6 +87,11 @@ export default function Features() {
           <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight">
             <Lightbulb className="h-5 w-5 text-primary" aria-hidden />
             Feature requests
+            {openCount > 0 && (
+              <span className="text-[13px] font-medium tabular-nums text-slate-400 dark:text-slate-500">
+                {openCount} open
+              </span>
+            )}
           </h1>
           <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
             Ideas from the team — vote to signal what matters.
