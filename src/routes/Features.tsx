@@ -1,5 +1,13 @@
 import { useState } from 'react'
-import { Lightbulb, ThumbsDown, ThumbsUp } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bot,
+  GitPullRequest,
+  Lightbulb,
+  Loader2,
+  ThumbsDown,
+  ThumbsUp
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/lib/auth'
 import Avatar from '@/components/Avatar'
@@ -7,11 +15,18 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TaskRowShell } from '@/components/task/TaskRowShell'
 import { ErrorBanner, errorMessage } from '@/components/task/fields'
-import { useResolveFeatureRequest, useVoteFeatureRequest } from '@/data/mutations'
 import {
+  useAcceptFeatureRequest,
+  useResolveFeatureRequest,
+  useVoteFeatureRequest
+} from '@/data/mutations'
+import {
+  isRunActive,
   useFeatureRequests,
+  useFeatureRunSync,
   type FeatureRequestResolution,
   type FeatureRequestRow,
+  type FeatureRequestRun,
   type FeatureRequestVote
 } from '@/data/queries'
 import { PageState, errorText } from './cells'
@@ -59,6 +74,8 @@ function ResolutionBadge({ resolution }: { resolution: FeatureRequestResolution 
 export default function Features() {
   const { data, isLoading, error } = useFeatureRequests()
   const [actionError, setActionError] = useState<string | null>(null)
+
+  useFeatureRunSync(data?.some((row) => isRunActive(row.run)) ?? false)
 
   return (
     <div className="connect-rise px-4 py-5 md:px-6">
@@ -108,10 +125,18 @@ function FeatureRequestCard({
 }) {
   const { profile } = useAuth()
   const isAdmin = Boolean(profile?.is_admin)
+  const canShip = Boolean(profile?.can_ship)
   const vote = useVoteFeatureRequest()
   const resolve = useResolveFeatureRequest()
+  const accept = useAcceptFeatureRequest()
   const authorName = row.author.name || row.author.email
   const isResolved = row.resolution !== null
+  const runInFlight = isRunActive(row.run)
+
+  const acceptAndBuild = () => {
+    onError(null)
+    accept.mutate({ id: row.id }, { onError: (err) => onError(errorMessage(err)) })
+  }
 
   const castVote = (next: FeatureRequestVote) => {
     const voteValue = row.myVote === next ? null : next
@@ -137,6 +162,7 @@ function FeatureRequestCard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
             <ResolutionBadge resolution={row.resolution} />
+            {row.run?.pr_url && <PullRequestLink url={row.run.pr_url} />}
             {isAdmin && (
               <Button
                 type="button"
@@ -150,6 +176,11 @@ function FeatureRequestCard({
               </Button>
             )}
           </div>
+          {row.run?.summary && (
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+              {row.run.summary}
+            </p>
+          )}
         </TaskRowShell>
       </li>
     )
@@ -170,29 +201,31 @@ function FeatureRequestCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-[15px] font-semibold tracking-tight">{row.title}</h2>
-              {isAdmin && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-[11px]"
-                    disabled={resolve.isPending}
-                    onClick={() => setResolution('shipped')}
-                  >
-                    Ship
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-[11px]"
-                    disabled={resolve.isPending}
-                    onClick={() => setResolution('declined')}
-                  >
-                    Decline
-                  </Button>
-                </>
+              {canShip && !runInFlight && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2 text-[11px]"
+                  disabled={accept.isPending}
+                  onClick={acceptAndBuild}
+                  title="Hands this to a cloud agent, which implements it, tests it in a browser, and merges to main if its own QA passes."
+                >
+                  <Bot className="h-3.5 w-3.5" aria-hidden />
+                  {accept.isPending ? 'Starting…' : row.run ? 'Build again' : 'Accept & build'}
+                </Button>
+              )}
+              {isAdmin && !runInFlight && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  disabled={resolve.isPending}
+                  onClick={() => setResolution('declined')}
+                >
+                  Decline
+                </Button>
               )}
             </div>
             <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
@@ -204,6 +237,7 @@ function FeatureRequestCard({
                 {row.use_case}
               </p>
             )}
+            {row.run && <RunPanel run={row.run} />}
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-400 dark:text-slate-500">
               <span className="flex items-center gap-1.5">
                 <Avatar name={authorName} size={16} title={authorName} />
@@ -217,6 +251,97 @@ function FeatureRequestCard({
       </TaskRowShell>
     </li>
   )
+}
+
+function PullRequestLink({ url }: { url: string }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-primary hover:underline dark:text-slate-400"
+    >
+      <GitPullRequest className="h-3.5 w-3.5" aria-hidden />
+      {url.split('/').pop()}
+    </a>
+  )
+}
+
+/**
+ * What the agent is doing, in the queue rather than in a dashboard somewhere else.
+ * Deliberately quiet while the run is healthy and loud only when it stops needing a
+ * machine and starts needing a person — `needs_attention` is the one state on this
+ * page that is asking for something.
+ */
+function RunPanel({ run }: { run: FeatureRequestRun }) {
+  const active = isRunActive(run)
+  const stuck = run.status === 'needs_attention' || run.status === 'failed'
+
+  return (
+    <div
+      className={cn(
+        'mt-3 rounded-md border px-3 py-2',
+        stuck
+          ? 'border-amber-200 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/30'
+          : 'border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/40'
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 font-medium',
+            stuck ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'
+          )}
+        >
+          {active ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : stuck ? (
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Bot className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {runLabel(run)}
+        </span>
+        {run.model && <span className="text-slate-400 dark:text-slate-500">{run.model}</span>}
+        {run.pr_url && <PullRequestLink url={run.pr_url} />}
+      </div>
+
+      {run.summary && (
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-400">
+          {run.summary}
+        </p>
+      )}
+      {run.qa_notes && (
+        <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
+          <span className="font-medium text-slate-600 dark:text-slate-300">QA:</span> {run.qa_notes}
+        </p>
+      )}
+      {run.error && (
+        <p className="mt-1.5 text-[12px] leading-relaxed text-amber-700 dark:text-amber-400">
+          {run.error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function runLabel(run: FeatureRequestRun): string {
+  switch (run.status) {
+    case 'queued':
+      return 'Handing off to an agent'
+    // Cursor is the authority on which phase a live run is in, and a second guess
+    // here would just be a different number of steps to be wrong about.
+    case 'running':
+      return run.attempt > 1 ? 'Agent working — second attempt' : 'Agent working'
+    case 'needs_attention':
+      return 'Needs you'
+    case 'shipped':
+      return 'Shipped to main'
+    case 'failed':
+      return 'The run failed'
+    case 'cancelled':
+      return 'Cancelled'
+  }
 }
 
 function VoteColumn({

@@ -19,6 +19,7 @@ export interface Profile {
   email: string
   name: string
   is_admin: boolean
+  can_ship: boolean
   created_at: string
 }
 

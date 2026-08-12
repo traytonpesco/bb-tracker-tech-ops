@@ -389,6 +389,40 @@ export function useResolveFeatureRequest() {
   })
 }
 
+/**
+ * Accept a request and hand it to a cloud agent.
+ *
+ * The one write in this file that does not go through PostgREST, because the thing
+ * it starts is not a row: it needs the Cursor key, which must never reach the
+ * bundle. `requireRows` has nothing to guard here — the capability check runs
+ * server-side in `/api/agents/launch` against `profiles.can_ship`, so hiding the
+ * button is a courtesy and the endpoint is the permission.
+ */
+export function useAcceptFeatureRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id }: { id: string }) => {
+      const { data: sessionRes } = await supabase.auth.getSession()
+      const token = sessionRes.session?.access_token
+      if (!token) throw new PermissionError('accept feature requests')
+
+      const res = await fetch('/api/agents/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ featureRequestId: id })
+      })
+
+      const payload = (await res.json().catch(() => ({}))) as { error?: string; runId?: string }
+      if (!res.ok) {
+        if (res.status === 403) throw new PermissionError('accept feature requests')
+        throw new Error(payload.error || `The agent could not be started (${res.status}).`)
+      }
+      return payload
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+  })
+}
+
 export function useVoteFeatureRequest() {
   const { user } = useAuth()
   const qc = useQueryClient()

@@ -65,6 +65,14 @@ non-archived **top-level** tasks. Subtasks do not count toward it (§2).
   row-scoped and cannot guard a single column. `authenticated` genuinely holds a
   column-level UPDATE grant on it; `enforce_profiles_is_admin_guard` is the only
   thing standing there. Do not drop it (§6).
+- **`can_ship` is a capability, not a second role.** It is the one flag that can
+  merge code to main without a human reading it, so it rides the same trigger as
+  `is_admin` and only an admin may grant it. Admin remains the only *role*
+  distinction; do not grow this into a role table. See `docs/agent-shipping.md`.
+- **Agent runs are server-written.** `feature_request_runs` grants
+  `authenticated` nothing but `select`. A run's status is a claim about a remote
+  machine, and the browser has no standing to make it — launching goes through
+  `/api/agents/launch`, which checks `can_ship()` server-side.
 - **Refusals have two shapes.** `UPDATE`/`DELETE` come back `200` with **zero
   rows**; `INSERT` raises a real `42501`. Every mutation must route through
   `requireRows`, which turns both into a visible `PermissionError`. A write that

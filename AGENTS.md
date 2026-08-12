@@ -43,9 +43,19 @@ no passwords — `enable_signup = false` is deliberate, so never weaken auth to
 make a test pass.
 
 **Feature requests:** users submit via the bottom-right widget; rows land in
-`public.feature_requests`. The team reads and votes on the queue at `/features`;
-admins review and set resolution (`shipped` / `declined`) in the Supabase dashboard.
+`public.feature_requests`. The team reads and votes on the queue at `/features`.
 Migration: `20260804141728_feature_requests.sql`.
+
+**Accepting one ships it.** A profile with `can_ship` sees **Accept & build** on an
+open request. That calls `/api/agents/launch`, which hands the request to a Cursor
+cloud agent; the agent routes the work to a subagent in `.cursor/agents/`, verifies
+it in a real browser, and opens a PR. `/api/agents/sync` polls the run and **merges
+the PR to main with no human review** when the agent's own QA reports PASS, so
+`can_ship` is the most dangerous flag in the schema — it is guarded by
+`enforce_profiles_is_admin_guard` alongside `is_admin`. One run at a time per
+request, one retry on a failed QA, then it parks as `needs_attention`. Setup and the
+failure modes: `docs/agent-shipping.md`. Migration:
+`20260812100000_agent_shipping.sql`.
 
 **Documents:** create from the sidebar Documents **+**, `/docs`, or the task
 panel; **Add file** in the create dialog loads a local `.md`/`.html` file.

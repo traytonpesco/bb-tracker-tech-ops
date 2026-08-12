@@ -111,6 +111,7 @@ async function main() {
   if (!scratchTask?.length) throw new Error('scratch task insert returned no rows')
   const scratchTaskId = scratchTask[0].id
   let scratchFeatureRequestId = null
+  const scratchRunId = '99999999-0000-4000-8000-00000000run1'
 
   const m = member.client
   const a = admin.client
@@ -166,6 +167,14 @@ async function main() {
 
   await check('member cannot promote SOMEONE ELSE to admin', ['error', 'silent-refusal'], () =>
     m.from('profiles').update({ is_admin: true }).eq('id', adminProfile.id).select('id'))
+
+  // can_ship spends money and puts code in main without a human reading it, so it
+  // is guarded by the same trigger as is_admin and gets the same attack.
+  await check('member cannot grant SELF can_ship', 'error', () =>
+    m.from('profiles').update({ can_ship: true }).eq('id', member.userId).select('id'))
+
+  await check('member cannot grant SOMEONE ELSE can_ship', ['error', 'silent-refusal'], () =>
+    m.from('profiles').update({ can_ship: true }).eq('id', adminProfile.id).select('id'))
 
   await check('member cannot forge a note as another author', 'error', () =>
     m.from('task_notes').insert({ task_id: scratchTaskId, author_id: admin.userId, body: 'forged' }).select('id'))
@@ -227,6 +236,31 @@ async function main() {
       .eq('id', scratchFeatureRequestId)
       .select('id'))
 
+  // Agent runs: readable by the whole team, writable only by the server. A member
+  // who can write one can claim "shipped" on a request nobody built, or free the
+  // one-open-run lock and buy a second agent on the same repo.
+  const { error: scratchRunError } = await service.from('feature_request_runs').insert({
+    id: scratchRunId,
+    feature_request_id: scratchFeatureRequestId,
+    status: 'running'
+  })
+  if (scratchRunError) throw new Error(`scratch run insert: ${scratchRunError.message}`)
+
+  await check('member CAN watch an agent run', 'allowed', () =>
+    m.from('feature_request_runs').select('id, status').eq('id', scratchRunId))
+
+  await check('member cannot start an agent run directly', 'error', () =>
+    m.from('feature_request_runs').insert({
+      feature_request_id: scratchFeatureRequestId,
+      status: 'queued'
+    }).select('id'))
+
+  await check('member cannot mark a run shipped', 'error', () =>
+    m.from('feature_request_runs').update({ status: 'shipped' }).eq('id', scratchRunId).select('id'))
+
+  await check('member cannot delete a run to unlock a second agent', 'error', () =>
+    m.from('feature_request_runs').delete().eq('id', scratchRunId).select('id'))
+
   await check('member CAN read every initiative', 'allowed', () =>
     m.from('initiatives').select('id, name'))
 
@@ -255,20 +289,26 @@ async function main() {
 
   // Escalation must be verified as *state*, not just as a rejected call: a
   // partially-applied write would leave a member permanently admin.
-  const { data: after } = await service.from('profiles').select('email, is_admin').eq('id', member.userId)
-  const stillMember = after[0].is_admin === false
+  const { data: after } = await service
+    .from('profiles')
+    .select('email, is_admin, can_ship')
+    .eq('id', member.userId)
+  const stillMember = after[0].is_admin === false && after[0].can_ship === false
   results.push({
-    name: 'member is STILL not admin after all attempts',
-    expected: 'is_admin=false',
-    got: `is_admin=${after[0].is_admin}`,
+    name: 'member is STILL not admin and STILL cannot ship after all attempts',
+    expected: 'is_admin=false can_ship=false',
+    got: `is_admin=${after[0].is_admin} can_ship=${after[0].can_ship}`,
     detail: 'post-condition',
     pass: stillMember
   })
-  console.log(`\n  ${stillMember ? 'PASS' : 'FAIL'}  member is STILL not admin after all attempts (is_admin=${after[0].is_admin})`)
+  console.log(`\n  ${stillMember ? 'PASS' : 'FAIL'}  member is STILL not admin and STILL cannot ship (is_admin=${after[0].is_admin}, can_ship=${after[0].can_ship})`)
 
   // Cleanup via service role so a refused delete cannot leave debris behind.
   if (scratchFeatureRequestId) {
     await service.from('feature_request_votes').delete().eq('feature_request_id', scratchFeatureRequestId)
+    // Cascades from the request too, but an explicit delete keeps the teardown
+    // readable and survives the FK being loosened later.
+    await service.from('feature_request_runs').delete().eq('feature_request_id', scratchFeatureRequestId)
   }
   await service.from('feature_requests').delete().eq('title', 'RLS scratch request')
   await service.from('initiatives').delete().eq('id', scratchId)

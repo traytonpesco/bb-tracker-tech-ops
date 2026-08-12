@@ -124,6 +124,78 @@ export type Database = {
           },
         ]
       }
+      feature_request_runs: {
+        Row: {
+          attempt: number
+          branch: string | null
+          created_at: string
+          cursor_agent_id: string | null
+          cursor_run_id: string | null
+          error: string | null
+          feature_request_id: string
+          finished_at: string | null
+          id: string
+          launched_by: string | null
+          model: string | null
+          pr_url: string | null
+          qa_notes: string | null
+          status: string
+          summary: string | null
+          updated_at: string
+        }
+        Insert: {
+          attempt?: number
+          branch?: string | null
+          created_at?: string
+          cursor_agent_id?: string | null
+          cursor_run_id?: string | null
+          error?: string | null
+          feature_request_id: string
+          finished_at?: string | null
+          id?: string
+          launched_by?: string | null
+          model?: string | null
+          pr_url?: string | null
+          qa_notes?: string | null
+          status?: string
+          summary?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempt?: number
+          branch?: string | null
+          created_at?: string
+          cursor_agent_id?: string | null
+          cursor_run_id?: string | null
+          error?: string | null
+          feature_request_id?: string
+          finished_at?: string | null
+          id?: string
+          launched_by?: string | null
+          model?: string | null
+          pr_url?: string | null
+          qa_notes?: string | null
+          status?: string
+          summary?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "feature_request_runs_feature_request_id_fkey"
+            columns: ["feature_request_id"]
+            isOneToOne: false
+            referencedRelation: "feature_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "feature_request_runs_launched_by_fkey"
+            columns: ["launched_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       feature_request_votes: {
         Row: {
           created_at: string
@@ -206,6 +278,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          can_ship: boolean
           created_at: string
           email: string
           id: string
@@ -213,6 +286,7 @@ export type Database = {
           name: string
         }
         Insert: {
+          can_ship?: boolean
           created_at?: string
           email: string
           id: string
@@ -220,6 +294,7 @@ export type Database = {
           name?: string
         }
         Update: {
+          can_ship?: boolean
           created_at?: string
           email?: string
           id?: string
@@ -395,6 +470,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_ship: { Args: never; Returns: boolean }
       is_admin: { Args: never; Returns: boolean }
     }
     Enums: {

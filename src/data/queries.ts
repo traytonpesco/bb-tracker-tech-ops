@@ -596,6 +596,37 @@ export type FeatureRequestVote = -1 | 1
 
 export type FeatureRequestResolution = 'shipped' | 'declined'
 
+/**
+ * `queued` and `running` are live; the rest are terminal. Mirrors the check
+ * constraint on feature_request_runs — the database is the authority, this is the
+ * client's copy of the same list.
+ */
+export type FeatureRunStatus =
+  | 'queued'
+  | 'running'
+  | 'needs_attention'
+  | 'shipped'
+  | 'failed'
+  | 'cancelled'
+
+export interface FeatureRequestRun {
+  id: string
+  status: FeatureRunStatus
+  attempt: number
+  model: string | null
+  branch: string | null
+  pr_url: string | null
+  summary: string | null
+  qa_notes: string | null
+  error: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export function isRunActive(run: FeatureRequestRun | null): boolean {
+  return run?.status === 'queued' || run?.status === 'running'
+}
+
 export interface FeatureRequestRow {
   id: string
   title: string
@@ -609,6 +640,8 @@ export interface FeatureRequestRow {
   upCount: number
   downCount: number
   myVote: FeatureRequestVote | null
+  /** The most recent agent run, or null if this request was never accepted. */
+  run: FeatureRequestRun | null
 }
 
 interface RawFeatureRequest {
@@ -621,6 +654,7 @@ interface RawFeatureRequest {
   resolution: FeatureRequestResolution | null
   resolved_at: string | null
   author: PersonRef | null
+  runs: FeatureRequestRun[] | null
 }
 
 interface RawFeatureRequestVote {
@@ -638,7 +672,7 @@ export function useFeatureRequests() {
         supabase
           .from('feature_requests')
           .select(
-            'id, title, description, use_case, page_path, created_at, resolution, resolved_at, author:profiles!feature_requests_author_id_fkey(id, name, email)'
+            'id, title, description, use_case, page_path, created_at, resolution, resolved_at, author:profiles!feature_requests_author_id_fkey(id, name, email), runs:feature_request_runs(id, status, attempt, model, branch, pr_url, summary, qa_notes, error, created_at, finished_at)'
           )
           .order('created_at', { ascending: false }),
         supabase.from('feature_request_votes').select('feature_request_id, voter_id, vote')
@@ -662,6 +696,11 @@ export function useFeatureRequests() {
 
       return ((requestsRes.data ?? []) as RawFeatureRequest[]).map((row) => {
         const tally = tallies.get(row.id) ?? { up: 0, down: 0, myVote: null }
+        // A request can only have one open run, but it keeps every past one; the
+        // card speaks for the latest.
+        const runs = [...(row.runs ?? [])].sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        )
         return {
           id: row.id,
           title: row.title,
@@ -674,11 +713,46 @@ export function useFeatureRequests() {
           author: row.author ?? { id: '', name: '', email: '' },
           upCount: tally.up,
           downCount: tally.down,
-          myVote: tally.myVote
+          myVote: tally.myVote,
+          run: runs[0] ?? null
         }
       })
     }
   })
+}
+
+/**
+ * Drives the server's poll of Cursor while anyone is watching a live run.
+ *
+ * The status of a remote VM does not arrive on its own: Realtime tells the page
+ * when the runs table changes, but something has to make it change. A cron would
+ * do it too, and should on a plan that allows a sub-daily one — this exists so the
+ * pipeline also works without one, on the reasonable assumption that the person
+ * who accepted a request is looking at it.
+ */
+export function useFeatureRunSync(active: boolean) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!active) return
+    let cancelled = false
+
+    const tick = async () => {
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (!token || cancelled) return
+      // A failed tick is not worth surfacing: the next one is 20 seconds away and
+      // the card already shows the last known state.
+      await fetch('/api/agents/sync', { headers: { Authorization: `Bearer ${token}` } }).catch(() => {})
+      if (!cancelled) qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+    }
+
+    void tick()
+    const timer = setInterval(tick, 20_000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [active, qc])
 }
 
 // ---------------------------------------------------------------------------
@@ -739,6 +813,7 @@ function invalidateFor(qc: QueryClient, table: string, payload: { new?: unknown;
     }
     case 'feature_requests':
     case 'feature_request_votes':
+    case 'feature_request_runs':
       qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
       break
   }

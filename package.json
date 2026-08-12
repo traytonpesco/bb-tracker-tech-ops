@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.api.json",
     "verify:rls": "node scripts/verify-rls.mjs",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify": "npm run typecheck && npm run build && npm run verify:rls && npm run verify:ui"
@@ -43,6 +43,7 @@
     "@types/node": "^26.1.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@vercel/node": "^5.9.9",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.5.2",
     "postcss": "^8.5.16",
