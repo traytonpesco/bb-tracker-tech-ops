@@ -40,6 +40,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const results: Array<{ id: string; status: string }> = []
   for (const run of runs ?? []) {
     try {
+      if (!(await claim(db, run.id))) {
+        results.push({ id: run.id, status: 'throttled' })
+        continue
+      }
       results.push({ id: run.id, status: await advance(db, run as OpenRun) })
     } catch (err) {
       // One broken run must not stop the others; record it and move on.
@@ -65,6 +69,28 @@ interface OpenRun {
 
 /** How long a run may sit `queued` with no Cursor ids before it is called dead. */
 const QUEUED_GRACE_MS = 5 * 60 * 1000
+
+/**
+ * How long one caller owns a run after claiming it. Comfortably under the page's
+ * 20-second poll, so a single watcher never throttles itself, and short enough that
+ * a caller that dies mid-tick costs one skipped cycle rather than a stuck run.
+ */
+const CLAIM_WINDOW = '15 seconds'
+
+/**
+ * The gate in front of every Cursor and GitHub call below. It is a conditional
+ * UPDATE in the database rather than a check here because two things depend on it
+ * being one indivisible step: the bound on outbound traffic (any number of browsers
+ * polling any number of times still moves a run once per window — we have already
+ * had Cursor answer with a GitHub 429), and the fact that `retryOrPark` may send
+ * exactly one follow-up. Read the timestamp and write it back from here and two
+ * overlapping calls both read a stale one and both buy a retry.
+ */
+async function claim(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data, error } = await db.rpc('claim_run_for_sync', { run_id: id, min_interval: CLAIM_WINDOW })
+  if (error) throw new Error(error.message)
+  return data === true
+}
 
 async function advance(db: SupabaseClient, run: OpenRun): Promise<string> {
   if (!run.cursor_agent_id || !run.cursor_run_id) {
@@ -178,18 +204,32 @@ async function retryOrPark(db: SupabaseClient, run: OpenRun, view: RunView, find
     return 'needs_attention'
   }
 
-  const next = await followUp(run.cursor_agent_id!, buildRetryPrompt(finding))
-  await db
+  // The retry is spent before it is bought. `attempt = 1` in the filter is what
+  // makes that safe: the sync claim already keeps two callers a window apart, but
+  // the window is fifteen seconds and `followUp` is a network call that could
+  // outlast it, and the cost of losing that footrace is a second paid agent. A
+  // caller that does not get the row back has been beaten to the retry and stops.
+  const { data: spent, error: spendErr } = await db
     .from('feature_request_runs')
     .update({
       status: 'running',
       attempt: 2,
-      cursor_run_id: next.id,
       branch: view.branch ?? null,
       pr_url: view.prUrl ?? null,
       qa_notes: finding
     })
     .eq('id', run.id)
+    .eq('attempt', 1)
+    .select('id')
+
+  if (spendErr) throw new Error(spendErr.message)
+  if (!spent || spent.length === 0) return 'retrying'
+
+  // A crash between here and the id coming back leaves the row on attempt 2 with
+  // the finished run's id, so the next tick reads that run again and parks. One
+  // wasted agent and a card asking for a human beats two agents on the same repo.
+  const next = await followUp(run.cursor_agent_id!, buildRetryPrompt(finding))
+  await db.from('feature_request_runs').update({ cursor_run_id: next.id }).eq('id', run.id)
   return 'retrying'
 }
 

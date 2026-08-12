@@ -22,6 +22,22 @@ export function optional(name: string): string | undefined {
 export class ConfigError extends Error {}
 
 /**
+ * A spending cap. An unreadable value is a ConfigError rather than a quiet fall
+ * back to the default, because a cap that silently reverts is a cap nobody is
+ * enforcing — and these are the only thing between a signed-in browser and an
+ * unbounded Cursor bill. Zero is allowed: it is the kill switch.
+ */
+function cap(name: string, fallback: number): number {
+  const raw = optional(name)
+  if (raw === undefined) return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 0) {
+    throw new ConfigError(`${name} must be a whole number of zero or more, not "${raw}"`)
+  }
+  return value
+}
+
+/**
  * supabase-js appends `/auth/v1`, `/rest/v1` and friends to whatever it is given, so
  * a base that already carries one of those suffixes silently routes every auth call
  * into PostgREST, which answers PGRST125 "Invalid path specified in request URL" —
@@ -52,5 +68,16 @@ export const config = {
   /** Credentials for the browser-qa subagent's headless sign-in. Never the service key. */
   qaEmail: () => optional('BBCT_QA_EMAIL'),
   qaPassword: () => optional('BBCT_QA_PASSWORD'),
-  cronSecret: () => optional('CRON_SECRET')
+  cronSecret: () => optional('CRON_SECRET'),
+  /**
+   * The launch budget. `can_ship` is a capability to spend, and until these existed
+   * the only limit was one run per feature request — so N requests accepted at once
+   * bought N concurrent agents. Deliberately three separate shapes of cap, because
+   * they fail differently: concurrency is what makes Cursor rate-limit us, the
+   * hourly cap is what stops one person's bad afternoon, and the daily cap is the
+   * one that still holds when everyone with the flag is having one.
+   */
+  maxConcurrentRuns: () => cap('AGENT_MAX_CONCURRENT_RUNS', 3),
+  maxLaunchesPerHourPerCaller: () => cap('AGENT_MAX_LAUNCHES_PER_HOUR', 10),
+  maxLaunchesPerDay: () => cap('AGENT_MAX_LAUNCHES_PER_DAY', 25)
 }

@@ -34,9 +34,11 @@ next person to open the page advances it.
 
 ```bash
 supabase db push        # 20260812100000_agent_shipping.sql
+                        # 20260812220702_agent_run_sync_throttle.sql
 ```
 
-Adds `profiles.can_ship`, `public.can_ship()`, and `feature_request_runs`.
+Adds `profiles.can_ship`, `public.can_ship()`, and `feature_request_runs`, then
+`feature_request_runs.last_synced_at` and `public.claim_run_for_sync()`.
 
 ### 2. Give yourself the flag
 
@@ -114,7 +116,15 @@ three of these can write to production.
 | `BBCT_QA_EMAIL` / `BBCT_QA_PASSWORD` | from step 3 |
 | `AGENT_ORCHESTRATOR_MODEL` | optional override |
 | `AGENT_REPO_URL` / `AGENT_REPO_REF` | optional, default this repo and `main` |
+| `AGENT_MAX_CONCURRENT_RUNS` | optional, default `3` — runs allowed `queued` or `running` at once |
+| `AGENT_MAX_LAUNCHES_PER_HOUR` | optional, default `10` — launches by one person in a rolling hour |
+| `AGENT_MAX_LAUNCHES_PER_DAY` | optional, default `25` — launches by everyone in a rolling day |
 | `CRON_SECRET` | only if you add a cron (below) |
+
+Any of the three caps set to `0` turns **Accept & build** off entirely, which is the
+switch to reach for if an agent is loose. A value that is not a whole number is a
+startup error rather than a fall back to the default — a cap that silently reverts
+is a cap nobody is enforcing.
 
 ### 7. Optional: a cron instead of the page
 
@@ -148,7 +158,16 @@ again** on a parked request starts a fresh run, which is deliberate.
 
 **Cost is unbounded per run.** A `deep-implementer` on a large model can work for a
 long time on a badly specified request. The request text is the whole brief, so a
-vague one is expensive twice.
+vague one is expensive twice. What *is* bounded is how many runs exist: the three
+caps above are checked before the row is claimed, so a refused launch has spent
+nothing. Hitting one is a **429** on the card that names the cap and says when to
+come back.
+
+**Nobody polls Cursor more than once every 15 seconds per run.** `sync` claims each
+run with a conditional update on `last_synced_at` before it talks to Cursor, so the
+number of browsers watching a card has no effect on the number of API calls it
+makes. The claim is also what stops the single QA-failure retry being sent twice by
+two overlapping ticks — that would buy two agents for one failure.
 
 **If the launch endpoint crashes mid-flight**, the claimed row would hold the
 one-run lock forever; `sync` releases anything still `queued` with no Cursor ids

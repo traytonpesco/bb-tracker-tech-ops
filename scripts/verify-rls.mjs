@@ -111,7 +111,7 @@ async function main() {
   if (!scratchTask?.length) throw new Error('scratch task insert returned no rows')
   const scratchTaskId = scratchTask[0].id
   let scratchFeatureRequestId = null
-  const scratchRunId = '99999999-0000-4000-8000-00000000run1'
+  const scratchRunId = '99999999-0000-4000-8000-00000000beef'
 
   const m = member.client
   const a = admin.client
@@ -142,7 +142,7 @@ async function main() {
   await check('member cannot delete a task', 'silent-refusal', () =>
     m.from('tasks').delete().eq('id', scratchTaskId).select('id'))
 
-  const scratchDocId = '99999999-0000-4000-8000-00000000doc1'
+  const scratchDocId = '99999999-0000-4000-8000-00000000d0c5'
   await service.from('documents').delete().eq('id', scratchDocId)
   const { error: scratchDocError } = await service.from('documents').insert({
     id: scratchDocId,
@@ -260,6 +260,34 @@ async function main() {
 
   await check('member cannot delete a run to unlock a second agent', 'error', () =>
     m.from('feature_request_runs').delete().eq('id', scratchRunId).select('id'))
+
+  // last_synced_at is a spending control, not bookkeeping: held forward it stops a
+  // run being advanced at all, and pushed back it buys Cursor calls at whatever
+  // rate the caller likes. Both the column and the function that moves it are
+  // server-only, and the function's EXECUTE would default to PUBLIC if the
+  // migration had not revoked it.
+  await check('member cannot stamp last_synced_at on a run', 'error', () =>
+    m.from('feature_request_runs')
+      .update({ last_synced_at: new Date().toISOString() })
+      .eq('id', scratchRunId)
+      .select('id'))
+
+  await check('member cannot claim a run for sync', 'error', () =>
+    m.rpc('claim_run_for_sync', { run_id: scratchRunId, min_interval: '15 seconds' }))
+
+  await check('the server CAN claim a run for sync (else nothing advances)', 'allowed', () =>
+    service.rpc('claim_run_for_sync', { run_id: scratchRunId, min_interval: '15 seconds' }))
+
+  await check('a second claim inside the window is refused', 'allowed', async () => {
+    const { data, error } = await service.rpc('claim_run_for_sync', {
+      run_id: scratchRunId,
+      min_interval: '15 seconds'
+    })
+    if (error) return { data: null, error }
+    // The claim is the only thing standing between two overlapping sync calls and
+    // two paid retries, so `false` here is the pass.
+    return data === false ? { data: 'refused', error: null } : { data: null, error: { code: 'RACE', message: 'a second claim inside the window succeeded' } }
+  })
 
   await check('member CAN read every initiative', 'allowed', () =>
     m.from('initiatives').select('id, name'))
