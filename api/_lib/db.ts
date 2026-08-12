@@ -29,6 +29,19 @@ export class AuthError extends Error {
 }
 
 /**
+ * Vercel Authentication on `*.vercel.app` claims the `Authorization` header, so
+ * the browser sends the Supabase JWT as `X-Supabase-Authorization` instead.
+ * `Authorization` remains a fallback for cron and for local `vercel dev`.
+ */
+export function bearerFrom(headers: {
+  authorization?: string | string[] | undefined
+  'x-supabase-authorization'?: string | string[] | undefined
+}): string | undefined {
+  const pick = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
+  return pick(headers['x-supabase-authorization']) || pick(headers.authorization)
+}
+
+/**
  * Identifies the browser that made the request from its Supabase access token, then
  * reads the capability out of the database rather than trusting anything the client
  * said about itself. The token proves who; `profiles` decides what.

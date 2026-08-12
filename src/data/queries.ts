@@ -742,7 +742,9 @@ export function useFeatureRunSync(active: boolean) {
       if (!token || cancelled) return
       // A failed tick is not worth surfacing: the next one is 20 seconds away and
       // the card already shows the last known state.
-      await fetch('/api/agents/sync', { headers: { Authorization: `Bearer ${token}` } }).catch(() => {})
+      await fetch('/api/agents/sync', {
+        headers: { 'X-Supabase-Authorization': `Bearer ${token}` }
+      }).catch(() => {})
       if (!cancelled) qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
     }
 

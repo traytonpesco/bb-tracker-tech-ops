@@ -408,7 +408,11 @@ export function useAcceptFeatureRequest() {
 
       const res = await fetch('/api/agents/launch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          // Vercel Authentication on *.vercel.app consumes `Authorization`.
+          'X-Supabase-Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({ featureRequestId: id })
       })
 

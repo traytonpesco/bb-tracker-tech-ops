@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { ConfigError, config } from '../_lib/env.js'
-import { AuthError, callerFrom, requireCanShip, serviceClient } from '../_lib/db.js'
+import { AuthError, bearerFrom, callerFrom, requireCanShip, serviceClient } from '../_lib/db.js'
 import { CursorError, launchAgent, modelExists } from '../_lib/cursor.js'
 import { buildLaunchPrompt } from '../_lib/prompt.js'
 
@@ -20,10 +20,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let runId: string | null = null
 
   try {
-    const caller = await callerFrom(db, req.headers.authorization)
+    const caller = await callerFrom(db, bearerFrom(req.headers))
     requireCanShip(caller)
 
-    const featureRequestId = (req.body?.featureRequestId ?? '') as string
+    const featureRequestId = readFeatureRequestId(req.body)
     if (!featureRequestId) return res.status(400).json({ error: 'featureRequestId is required' })
 
     const { data: request, error: requestErr } = await db
@@ -115,6 +115,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (err instanceof CursorError) return res.status(502).json({ error: message })
     return res.status(500).json({ error: message })
   }
+}
+
+function readFeatureRequestId(body: unknown): string {
+  if (typeof body === 'string' && body) {
+    try {
+      body = JSON.parse(body) as unknown
+    } catch {
+      return ''
+    }
+  }
+  if (!body || typeof body !== 'object') return ''
+  const id = (body as { featureRequestId?: unknown }).featureRequestId
+  return typeof id === 'string' ? id : ''
 }
 
 /**
