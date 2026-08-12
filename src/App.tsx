@@ -4,6 +4,7 @@ import { Shell } from '@/components/layout/Shell'
 import { Sidebar, useCollapsedSidebar, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH } from '@/components/layout/Sidebar'
 import { TaskPanelProvider } from '@/components/task/TaskPanelProvider'
 import { DocumentPanelProvider } from '@/components/documents/DocumentPanelProvider'
+import { useWindowFileDropGuard } from '@/components/documents/useFileDropTarget'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 import { useInitiativeOverview, useRealtimeSync } from '@/data/queries'
@@ -61,6 +62,7 @@ export default function App() {
   // One subscription for the whole app; every table invalidates its queries.
   useRealtimeSync()
   useLandingRedirect()
+  useWindowFileDropGuard()
 
   const { isDark } = useTheme()
   const { collapsed, toggle } = useCollapsedSidebar()

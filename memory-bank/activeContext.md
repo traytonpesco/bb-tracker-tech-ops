@@ -429,6 +429,16 @@ exercised manually on `:5173`.
   sidebar tree or an initiative table row to attach (`application/x-bbct-doc`,
   payload `{ docId, initiativeId }`). Cross-initiative drops refused.
   Code: `docDrag.ts`, `useDocDropTarget.ts`.
+- **Drag a file in from the OS** — dropping a `.md`/`.markdown`/`.html`/`.htm`/
+  `.txt` file (or any `text/markdown`, `text/html`, `text/plain`) on `/docs`, a
+  sidebar Documents folder, the task panel's Documents section or the open
+  dialog fills `NewDocumentDialog` — it never writes on its own, so there is
+  still one create path. Anything else is refused in that surface's own error
+  slot; several files load the first and say how many were ignored. The two
+  drags are told apart by `Files` versus `application/x-bbct-doc`, and each
+  ignores the other's without preventing its default. A window-level guard
+  swallows the misses so a stray drop cannot navigate the tab to `file://`.
+  Code: `docFileDrop.ts`, `useFileDropTarget.ts`.
 
 ### Timeline header polish (§11.1)
 

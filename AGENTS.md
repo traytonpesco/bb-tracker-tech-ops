@@ -60,7 +60,10 @@ failure modes: `docs/agent-shipping.md`. Migration:
 **Documents:** create from the sidebar Documents **+**, `/docs`, or the task
 panel; **Add file** in the create dialog loads a local `.md`/`.html` file.
 Drag a sidebar doc onto a task (tree or initiative table) to attach —
-`application/x-bbct-doc` in `src/components/documents/docDrag.ts`.
+`application/x-bbct-doc` in `src/components/documents/docDrag.ts`. Dragging a
+`.md`/`.html`/`.txt` file in from the OS onto any of those surfaces prefills the
+create dialog instead of writing — `docFileDrop.ts` / `useFileDropTarget.ts`,
+which tells the two drags apart by `Files` vs `application/x-bbct-doc`.
 
 ## Working style
 

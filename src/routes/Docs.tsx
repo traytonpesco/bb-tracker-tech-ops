@@ -10,7 +10,7 @@
 // and unlinks it from every task — the only safe delete path (Update 4).
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { FileCode2, FileText, Plus, Search, X } from 'lucide-react'
+import { AlertCircle, FileCode2, FileText, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
@@ -27,6 +27,8 @@ import { useDocuments, useInitiatives, type DocumentRecord } from '@/data/querie
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { DeleteDocumentControl } from '@/components/documents/DeleteDocumentControl'
 import { formatUpdatedAt } from '@/components/documents/docFile'
+import type { DroppedDocFile } from '@/components/documents/docFileDrop'
+import { useFileDropTarget } from '@/components/documents/useFileDropTarget'
 import { PageState, cellClass, errorText, headClass } from './cells'
 
 export default function Docs() {
@@ -36,7 +38,20 @@ export default function Docs() {
 
   const [query, setQuery] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [droppedFile, setDroppedFile] = useState<DroppedDocFile | null>(null)
+  const [dropError, setDropError] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+
+  const startCreating = (file: DroppedDocFile | null = null) => {
+    setDropError(null)
+    setDroppedFile(file)
+    setCreateOpen(true)
+  }
+
+  const { dropProps, dropClassName } = useFileDropTarget({
+    onFile: startCreating,
+    onError: setDropError
+  })
 
   const initiativeById = useMemo(
     () => new Map((initiatives ?? []).map((i) => [i.id, i])),
@@ -81,7 +96,10 @@ export default function Docs() {
   }
 
   return (
-    <div className="connect-rise px-4 py-5 md:px-6">
+    <div
+      {...dropProps}
+      className={cn('connect-rise min-h-full px-4 py-5 md:px-6', dropClassName)}
+    >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2">
           <h1 className="text-xl font-bold tracking-tight">Documents</h1>
@@ -92,7 +110,7 @@ export default function Docs() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" onClick={() => startCreating()}>
             <Plus className="mr-1.5 h-4 w-4" aria-hidden />
             New document
           </Button>
@@ -127,9 +145,31 @@ export default function Docs() {
         </div>
       </header>
 
+      {dropError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="flex-1">{dropError}</span>
+          <button
+            type="button"
+            onClick={() => setDropError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 opacity-60 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </div>
+      )}
+
       <NewDocumentDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open)
+          if (!open) setDroppedFile(null)
+        }}
+        prefillFile={droppedFile}
         onCreated={(doc) => openDocument(doc.id)}
       />
 
@@ -142,12 +182,13 @@ export default function Docs() {
           No documents yet.{' '}
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => startCreating()}
             className="text-primary hover:underline"
           >
             Create the first one
           </button>
-          , or add one from an initiative&apos;s Documents folder in the sidebar.
+          , add one from an initiative&apos;s Documents folder in the sidebar, or drop a
+          .md, .html or .txt file onto this page.
         </PageState>
       ) : filtered.length === 0 ? (
         <div className="py-10 text-center">

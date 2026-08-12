@@ -12,7 +12,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { matchPath, NavLink, useLocation } from 'react-router-dom'
-import { ChevronRight, FileText, Plus } from 'lucide-react'
+import { ChevronRight, FileText, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { byDueDate } from '@/data/derive'
@@ -30,6 +30,8 @@ import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
 import { DeleteDocumentControl } from '@/components/documents/DeleteDocumentControl'
 import { setDocDragData } from '@/components/documents/docDrag'
 import { useDocDropTarget } from '@/components/documents/useDocDropTarget'
+import type { DroppedDocFile } from '@/components/documents/docFileDrop'
+import { useFileDropTarget } from '@/components/documents/useFileDropTarget'
 
 const EXPANDED_KEY = 'bbct.sidebar.expanded.v1'
 
@@ -225,9 +227,22 @@ function DocumentsNode({
   const listId = `tree-docs-${initiative.id}`
   const [createOpen, setCreateOpen] = useState(false)
   const [draggingDocId, setDraggingDocId] = useState<string | null>(null)
+  const [droppedFile, setDroppedFile] = useState<DroppedDocFile | null>(null)
+  const [dropError, setDropError] = useState<string | null>(null)
+
+  const startCreating = (file: DroppedDocFile | null = null) => {
+    setDropError(null)
+    setDroppedFile(file)
+    setCreateOpen(true)
+  }
+
+  const { dropProps, dropClassName } = useFileDropTarget({
+    onFile: startCreating,
+    onError: setDropError
+  })
 
   return (
-    <li className="pl-6 pr-1.5">
+    <li {...dropProps} className={cn('rounded-md pl-6 pr-1.5', dropClassName)}>
       <div className="flex items-center gap-0.5">
         <button
           type="button"
@@ -248,14 +263,30 @@ function DocumentsNode({
         </button>
         <button
           type="button"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => startCreating()}
           aria-label={`New document in ${initiative.name}`}
-          title="New document"
+          title="New document — or drop a .md, .html or .txt file on this folder"
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-900/5 hover:text-primary dark:hover:bg-white/5"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
         </button>
       </div>
+      {dropError && (
+        <p
+          role="alert"
+          className="flex items-start gap-1 px-1.5 py-1 text-[11.5px] leading-snug text-red-600 dark:text-red-400"
+        >
+          <span className="flex-1">{dropError}</span>
+          <button
+            type="button"
+            onClick={() => setDropError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 opacity-60 hover:opacity-100"
+          >
+            <X className="h-3 w-3" aria-hidden />
+          </button>
+        </p>
+      )}
       {open && (
         <ul id={listId} className="flex flex-col gap-px pb-0.5">
           {docs.length === 0 ? (
@@ -263,7 +294,7 @@ function DocumentsNode({
               No documents yet.{' '}
               <button
                 type="button"
-                onClick={() => setCreateOpen(true)}
+                onClick={() => startCreating()}
                 className="text-primary hover:underline"
               >
                 Add one
@@ -311,8 +342,12 @@ function DocumentsNode({
       )}
       <NewDocumentDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next)
+          if (!next) setDroppedFile(null)
+        }}
         defaultInitiativeId={initiative.id}
+        prefillFile={droppedFile}
         onCreated={(doc) => openDocument(doc.id)}
       />
     </li>
