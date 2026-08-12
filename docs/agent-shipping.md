@@ -81,6 +81,12 @@ this repo names actually exist, because they move:
 curl -s https://api.cursor.com/v1/models -H "Authorization: Bearer $CURSOR_API_KEY"
 ```
 
+The key's Cursor account also has to be able to see this repository, which is
+private. Without the Cursor GitHub app installed on `willy5xx/bb-connect-tracker`,
+the launch comes back as `400 validation_error: Failed to verify existence of branch
+'main'` — Cursor cannot tell a repo it may not read from one that does not exist, so
+the message names the branch rather than the permission.
+
 Three places name a model: `AGENT_ORCHESTRATOR_MODEL` (default `claude-opus-5`), and
 the `model:` frontmatter in `.cursor/agents/fast-implementer.md` (`composer-2`) and
 `deep-implementer.md` (`claude-opus-5[effort=high]`). The launch endpoint validates
@@ -102,7 +108,7 @@ three of these can write to production.
 | --- | --- |
 | `CURSOR_API_KEY` | from step 4 |
 | `GITHUB_TOKEN` | from step 5 |
-| `SUPABASE_URL` | same project as `VITE_SUPABASE_URL` |
+| `SUPABASE_URL` | same project as `VITE_SUPABASE_URL` — the bare project URL, no `/rest/v1` |
 | `SUPABASE_ANON_KEY` | same as `VITE_SUPABASE_ANON_KEY` |
 | `SUPABASE_SERVICE_ROLE_KEY` | server only — never sent to the agent |
 | `BBCT_QA_EMAIL` / `BBCT_QA_PASSWORD` | from step 3 |
