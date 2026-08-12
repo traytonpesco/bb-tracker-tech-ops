@@ -21,9 +21,23 @@ export function optional(name: string): string | undefined {
  */
 export class ConfigError extends Error {}
 
+/**
+ * supabase-js appends `/auth/v1`, `/rest/v1` and friends to whatever it is given, so
+ * a base that already carries one of those suffixes silently routes every auth call
+ * into PostgREST, which answers PGRST125 "Invalid path specified in request URL" —
+ * surfaced to the browser as a 401 that looks like a bad session rather than a bad
+ * env var. Normalising here is cheaper than debugging that a second time.
+ */
+function projectUrl(name: string): string {
+  return required(name)
+    .trim()
+    .replace(/\/(auth|rest|storage|realtime|functions|graphql)\/v1\/?$/, '')
+    .replace(/\/+$/, '')
+}
+
 export const config = {
   cursorApiKey: () => required('CURSOR_API_KEY'),
-  supabaseUrl: () => required('SUPABASE_URL'),
+  supabaseUrl: () => projectUrl('SUPABASE_URL'),
   supabaseServiceKey: () => required('SUPABASE_SERVICE_ROLE_KEY'),
   supabaseAnonKey: () => required('SUPABASE_ANON_KEY'),
   githubToken: () => required('GITHUB_TOKEN'),
