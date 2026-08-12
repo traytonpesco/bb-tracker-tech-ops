@@ -737,13 +737,17 @@ export function useFeatureRunSync(active: boolean) {
     let cancelled = false
 
     const tick = async () => {
+      const { error: userErr } = await supabase.auth.getUser()
+      if (userErr || cancelled) return
       const { data } = await supabase.auth.getSession()
       const token = data.session?.access_token
       if (!token || cancelled) return
       // A failed tick is not worth surfacing: the next one is 20 seconds away and
       // the card already shows the last known state.
       await fetch('/api/agents/sync', {
-        headers: { 'X-Supabase-Authorization': `Bearer ${token}` }
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: token })
       }).catch(() => {})
       if (!cancelled) qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
     }

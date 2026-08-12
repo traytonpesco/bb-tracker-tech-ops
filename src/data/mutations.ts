@@ -402,18 +402,19 @@ export function useAcceptFeatureRequest() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id }: { id: string }) => {
+      // getUser revalidates (and refreshes) so we do not send an expired access
+      // token. The JWT goes in the body: Vercel Authentication on *.vercel.app
+      // overwrites `Authorization` with its own session, which GoTrue then rejects.
+      const { error: userErr } = await supabase.auth.getUser()
+      if (userErr) throw new PermissionError('accept feature requests')
       const { data: sessionRes } = await supabase.auth.getSession()
       const token = sessionRes.session?.access_token
       if (!token) throw new PermissionError('accept feature requests')
 
       const res = await fetch('/api/agents/launch', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Vercel Authentication on *.vercel.app consumes `Authorization`.
-          'X-Supabase-Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ featureRequestId: id })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featureRequestId: id, accessToken: token })
       })
 
       const payload = (await res.json().catch(() => ({}))) as { error?: string; runId?: string }

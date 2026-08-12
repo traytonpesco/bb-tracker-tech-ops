@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { config } from '../_lib/env.js'
-import { bearerFrom, callerFrom, serviceClient } from '../_lib/db.js'
+import { accessTokenFrom, callerFrom, serviceClient } from '../_lib/db.js'
 import { followUp, getRun, type RunView } from '../_lib/cursor.js'
 import { mergePullRequest } from '../_lib/github.js'
 import { buildRetryPrompt, parseVerdict } from '../_lib/prompt.js'
@@ -20,10 +20,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Either the cron calls this, or a browser watching a card does. Both are fine;
   // an anonymous caller is not, because a run's status is worth money to move.
   const cronSecret = config.cronSecret()
-  const authorization = bearerFrom(req.headers)
+  const cronAuth = req.headers.authorization
   const authorized =
-    (cronSecret && authorization === `Bearer ${cronSecret}`) ||
-    (await callerFrom(db, authorization).then(
+    (cronSecret && cronAuth === `Bearer ${cronSecret}`) ||
+    (await callerFrom(db, accessTokenFrom(req)).then(
       () => true,
       () => false
     ))

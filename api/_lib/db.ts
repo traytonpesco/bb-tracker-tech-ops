@@ -28,17 +28,43 @@ export class AuthError extends Error {
   }
 }
 
+function headerValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string
+): string | undefined {
+  const value = headers[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
+export function parseJsonBody(body: unknown): Record<string, unknown> {
+  if (typeof body === 'string' && body) {
+    try {
+      body = JSON.parse(body) as unknown
+    } catch {
+      return {}
+    }
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return {}
+  return body as Record<string, unknown>
+}
+
 /**
- * Vercel Authentication on `*.vercel.app` claims the `Authorization` header, so
- * the browser sends the Supabase JWT as `X-Supabase-Authorization` instead.
- * `Authorization` remains a fallback for cron and for local `vercel dev`.
+ * Vercel Authentication on `*.vercel.app` writes its own JWT into `Authorization`,
+ * so a fallback to that header verifies the Vercel session and fails as
+ * "Session is not valid". The browser sends the Supabase JWT in the JSON body
+ * (and as `X-Supabase-Authorization`); cron still uses `Authorization` separately.
  */
-export function bearerFrom(headers: {
-  authorization?: string | string[] | undefined
-  'x-supabase-authorization'?: string | string[] | undefined
+export function accessTokenFrom(req: {
+  headers: Record<string, string | string[] | undefined>
+  body?: unknown
 }): string | undefined {
-  const pick = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
-  return pick(headers['x-supabase-authorization']) || pick(headers.authorization)
+  const body = parseJsonBody(req.body)
+  const fromBody = typeof body.accessToken === 'string' ? body.accessToken : undefined
+  return (
+    fromBody ||
+    headerValue(req.headers, 'x-supabase-authorization') ||
+    headerValue(req.headers, 'x-supabase-access-token')
+  )
 }
 
 /**
@@ -54,7 +80,9 @@ export async function callerFrom(
   if (!token) throw new AuthError('Not signed in', 401)
 
   const { data: userRes, error: userErr } = await db.auth.getUser(token)
-  if (userErr || !userRes?.user) throw new AuthError('Session is not valid', 401)
+  if (userErr || !userRes?.user) {
+    throw new AuthError(userErr?.message || 'Session is not valid', 401)
+  }
 
   const { data, error } = await db
     .from('profiles')

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { ConfigError, config } from '../_lib/env.js'
-import { AuthError, bearerFrom, callerFrom, requireCanShip, serviceClient } from '../_lib/db.js'
+import { AuthError, accessTokenFrom, callerFrom, parseJsonBody, requireCanShip, serviceClient } from '../_lib/db.js'
 import { CursorError, launchAgent, modelExists } from '../_lib/cursor.js'
 import { buildLaunchPrompt } from '../_lib/prompt.js'
 
@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let runId: string | null = null
 
   try {
-    const caller = await callerFrom(db, bearerFrom(req.headers))
+    const caller = await callerFrom(db, accessTokenFrom(req))
     requireCanShip(caller)
 
     const featureRequestId = readFeatureRequestId(req.body)
@@ -118,15 +118,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 function readFeatureRequestId(body: unknown): string {
-  if (typeof body === 'string' && body) {
-    try {
-      body = JSON.parse(body) as unknown
-    } catch {
-      return ''
-    }
-  }
-  if (!body || typeof body !== 'object') return ''
-  const id = (body as { featureRequestId?: unknown }).featureRequestId
+  const id = parseJsonBody(body).featureRequestId
   return typeof id === 'string' ? id : ''
 }
 
