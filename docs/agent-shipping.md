@@ -118,7 +118,7 @@ three of these can write to production.
 | `AGENT_REPO_URL` / `AGENT_REPO_REF` | optional, default this repo and `main` |
 | `AGENT_MAX_CONCURRENT_RUNS` | optional, default `3` — runs allowed `queued` or `running` at once |
 | `AGENT_MAX_LAUNCHES_PER_HOUR` | optional, default `10` — launches by one person in a rolling hour |
-| `AGENT_MAX_LAUNCHES_PER_DAY` | optional, default `25` — launches by everyone in a rolling day |
+| `AGENT_MAX_LAUNCHES_PER_DAY` | optional, default `10` — launches by everyone in a rolling day |
 | `CRON_SECRET` | only if you add a cron (below) |
 
 Any of the three caps set to `0` turns **Accept & build** off entirely, which is the

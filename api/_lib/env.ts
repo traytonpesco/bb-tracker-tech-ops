@@ -79,5 +79,5 @@ export const config = {
    */
   maxConcurrentRuns: () => cap('AGENT_MAX_CONCURRENT_RUNS', 3),
   maxLaunchesPerHourPerCaller: () => cap('AGENT_MAX_LAUNCHES_PER_HOUR', 10),
-  maxLaunchesPerDay: () => cap('AGENT_MAX_LAUNCHES_PER_DAY', 25)
+  maxLaunchesPerDay: () => cap('AGENT_MAX_LAUNCHES_PER_DAY', 10)
 }
