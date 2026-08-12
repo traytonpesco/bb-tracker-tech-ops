@@ -14,9 +14,15 @@ type Status = 'idle' | 'sending' | 'error'
 // is a single form with no "check your inbox" step: submitting either drops
 // straight into the app (AuthGate swaps in once the session is set) or shows
 // an inline error.
+//
+// A password field appears only for the accounts that hold their own password.
+// Which those are is not known until the address has been tried, and that is on
+// purpose — see the note on SHARED_LOGIN_PASSWORD.
 export default function LoginScreen() {
   const { signInWithEmail } = useAuth()
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [needsPassword, setNeedsPassword] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
 
@@ -24,12 +30,20 @@ export default function LoginScreen() {
     e.preventDefault()
     const trimmed = email.trim()
     if (!trimmed || status === 'sending') return
+    if (needsPassword && !password) return
     setStatus('sending')
     setError('')
-    const { error: signInError } = await signInWithEmail(trimmed)
-    if (signInError) {
-      setError(signInError)
+
+    const result = await signInWithEmail(trimmed, needsPassword ? password : undefined)
+
+    if (result.needsPassword) setNeedsPassword(true)
+    if (result.error) {
+      setError(result.error)
       setStatus('error')
+      return
+    }
+    if (result.needsPassword) {
+      setStatus('idle')
       return
     }
     // Success falls through to AuthGate re-rendering on the new session;
@@ -72,16 +86,51 @@ export default function LoginScreen() {
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value)
+                // A different address is a different question, so the password
+                // step does not carry over.
+                setNeedsPassword(false)
+                setPassword('')
                 if (status === 'error') setStatus('idle')
               }}
               aria-invalid={status === 'error'}
               className={cn(status === 'error' && 'border-destructive focus-visible:ring-destructive')}
             />
-            {status === 'error' && (
+            {status === 'error' && !needsPassword && (
               <div className="text-xs text-destructive">{error || 'Something went wrong. Please try again.'}</div>
             )}
           </div>
-          <Button type="submit" disabled={!email.trim() || status === 'sending'} className="gap-2">
+
+          {needsPassword && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  if (status === 'error') setStatus('idle')
+                }}
+                aria-invalid={status === 'error'}
+                className={cn(status === 'error' && 'border-destructive focus-visible:ring-destructive')}
+              />
+              {status === 'error' ? (
+                <div className="text-xs text-destructive">{error || 'Something went wrong. Please try again.'}</div>
+              ) : (
+                <div className="text-xs text-muted-foreground">
+                  This account is password-protected.
+                </div>
+              )}
+            </div>
+          )}
+
+          <Button
+            type="submit"
+            disabled={!email.trim() || (needsPassword && !password) || status === 'sending'}
+            className="gap-2"
+          >
             {status === 'sending' ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

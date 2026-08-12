@@ -23,12 +23,18 @@ export interface Profile {
   created_at: string
 }
 
+export interface SignInResult {
+  error: string | null
+  /** The address belongs to an account holding its own password. Ask for it. */
+  needsPassword?: boolean
+}
+
 interface AuthContextValue {
   session: Session | null
   user: User | null
   profile: Profile | null
   loading: boolean
-  signInWithEmail: (email: string) => Promise<{ error: string | null }>
+  signInWithEmail: (email: string, password?: string) => Promise<SignInResult>
   signOut: () => Promise<void>
 }
 
@@ -56,6 +62,14 @@ function isAllowedSignupEmail(email: string): boolean {
  * you in as them, no proof of ownership required. That tradeoff was explicit
  * and requested — see the chat, not a plan section, since this reverses
  * plan_v2_snapshot.md's whole "real auth" premise.
+ *
+ * Narrowed 2026-08-12: an account whose password has been rotated away from
+ * this one falls out of the frictionless path and must type its own. That is
+ * how `can_ship` stops being one guessable address away from spending money
+ * (scripts/protect-account.mjs). There is deliberately no list of protected
+ * addresses in the client: the set is whichever accounts no longer answer to
+ * the shared password, so protecting one is a Supabase operation and never a
+ * deploy, and the client cannot be read to learn who is worth attacking.
  */
 const SHARED_LOGIN_PASSWORD = 'bb-connect-shared-2026'
 
@@ -155,9 +169,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * enforce_allowed_signup_domain fires on that insert exactly as it does for
    * any other signup path, so the domain restriction still holds.
    */
-  const signInWithEmail = async (email: string) => {
+  const signInWithEmail = async (email: string, password?: string): Promise<SignInResult> => {
     if (!isAllowedSignupEmail(email)) {
       return { error: domainErrorMessage() }
+    }
+
+    if (password) {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (!error) return { error: null }
+      // Staying on the password step matters: dropping back to one box would let
+      // the next submit try the shared password again and read as a different
+      // failure, which is how someone concludes the account is broken.
+      const wrong = error.status === 400 || /invalid login credentials/i.test(error.message)
+      return {
+        error: wrong ? 'That password is not right.' : loginErrorMessage(error),
+        needsPassword: true
+      }
     }
 
     const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -175,6 +202,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // for this session immediately (other clients get it via realtime).
       qc.invalidateQueries({ queryKey: PROFILES_QUERY_KEY })
       return { error: null }
+    }
+    // The account exists but does not answer to the shared password, so it holds
+    // one of its own. Not an error yet — ask for it.
+    if (signUpError.status === 422 || /already registered/i.test(signUpError.message)) {
+      return { error: null, needsPassword: true }
     }
     return { error: loginErrorMessage(signUpError) }
   }
