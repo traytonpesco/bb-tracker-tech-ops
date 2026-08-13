@@ -18,6 +18,8 @@ import { useAttachDocument, useDetachDocument } from '@/data/mutations'
 import { NewDocumentDialog } from './NewDocumentDialog'
 import { useDocumentPanel } from './DocumentPanelProvider'
 import { downloadDocumentFile, errorMessage, formatLabel } from './docFile'
+import type { DroppedDocFile } from './docFileDrop'
+import { useFileDropTarget } from './useFileDropTarget'
 
 export interface TaskDocumentsProps {
   taskId: string
@@ -51,6 +53,7 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
   const [highlight, setHighlight] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [createPrefill, setCreatePrefill] = useState('')
+  const [droppedFile, setDroppedFile] = useState<DroppedDocFile | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string[]>([])
 
@@ -147,17 +150,27 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
     requestAnimationFrame(() => searchRef.current?.focus())
   }
 
-  const startCreating = (prefillTitle = '') => {
+  const startCreating = (prefillTitle = '', file: DroppedDocFile | null = null) => {
     setPickerOpen(false)
     setCreatePrefill(prefillTitle)
+    setDroppedFile(file)
     setCreateOpen(true)
   }
+
+  const { dropProps, dropClassName } = useFileDropTarget({
+    onFile: (file) => {
+      setError(null)
+      startCreating('', file)
+    },
+    onError: setError,
+    disabled: !task
+  })
 
   const recordFor = (id: string): DocumentRecord | undefined =>
     documents?.find((d) => d.id === id)
 
   return (
-    <section className="space-y-2.5">
+    <section {...dropProps} className={cn('-mx-1 space-y-2.5 rounded-xl p-1', dropClassName)}>
       <header className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           <Paperclip className="h-3.5 w-3.5" aria-hidden />
@@ -200,7 +213,9 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
 
       {attached.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          {taskLoading ? 'Loading…' : 'No documents attached yet.'}
+          {taskLoading
+            ? 'Loading…'
+            : 'No documents attached yet — attach one, or drop a .md, .html or .txt file here.'}
         </p>
       ) : (
         <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
@@ -353,9 +368,13 @@ export function TaskDocuments({ taskId }: TaskDocumentsProps) {
 
       <NewDocumentDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next)
+          if (!next) setDroppedFile(null)
+        }}
         defaultInitiativeId={task?.initiative_id}
         prefillTitle={createPrefill}
+        prefillFile={droppedFile}
         submitLabel="Create & attach"
         onCreated={onDocumentCreated}
       />
