@@ -10,9 +10,11 @@ of what happened is written by something that has no stake in the change passing
 
 ## Getting a signed-in browser
 
-The app is magic-link only and `enable_signup = false`, so there is no sign-in form
-to fill in. Sign in headlessly with the QA account and inject the session, which is
-exactly the state the app is in after somebody clicks a link in their inbox:
+Humans reach this app through **Continue with Google**, which you cannot drive —
+it leaves the origin for an account chooser you have no credentials for. Do not
+try. `agent-qa@bright.blue` exists precisely so you do not have to: it is one of
+the two identities that keep a password. Sign in headlessly with it and inject the
+session, which lands the app in exactly the state a real sign-in leaves it:
 
 ```js
 // supabase-js stores the session under `sb-<project-ref>-auth-token`.
@@ -26,12 +28,12 @@ const { data } = await client.auth.signInWithPassword({
 // before first paint, and reload.
 ```
 
-`scripts/verify-ui.mjs` does this already — read it and follow its shape. Use the
-**anon** key and the QA password. Never the service-role key: it bypasses RLS
-entirely, and nothing in a verification pass needs it. Do not use the admin API's
-magic-link generator either — it invalidates whatever link is sitting unopened in a
-real person's inbox, and they get "Email link is invalid or has expired", which
-looks like a broken product rather than a test artefact.
+`scripts/verify-ui.mjs` is worth reading for the localStorage injection, but copy
+only that half: it still mints its sessions with the admin API's magic-link
+generator, which predates Google and is not the shape to follow. Use the **anon**
+key and the QA password. Never the service-role key: it bypasses RLS entirely, and
+nothing in a verification pass needs it — a pass that runs as the service role
+proves the feature works for nobody who will actually use it.
 
 Run the app with `npm run dev` and drive `http://localhost:5173`.
 

@@ -76,7 +76,7 @@ the data layer; that is not a rewrite-worthy situation.
 
 | Decision | Choice |
 |---|---|
-| Auth | Supabase Auth, **email magic link**. No passwords. |
+| Auth | ~~Supabase Auth, **email magic link**. No passwords.~~ **Superseded 2026-08-13: Google OAuth, `@bright.blue` only, enforced by a trigger on `auth.users`.** See `INVARIANTS.md` and §Google in `activeContext.md`. |
 | Data | **Real Postgres tables** with RLS. No more JSON blobs. |
 | Roles | Two: `member` and `admin`. Admin is a `boolean`, not an enum. |
 | Admin's one power | **Ranking initiatives.** That is the only privileged verb. |

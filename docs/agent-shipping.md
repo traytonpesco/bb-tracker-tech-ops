@@ -71,8 +71,10 @@ After that an admin can grant it to anyone else from a normal session.
 
 ### 3. Make the QA account
 
-`browser-qa` needs to reach a signed-in app, and the app is magic-link only. One
-script, run once from a machine that has the service key:
+`browser-qa` needs to reach a signed-in app, and the only door a human uses is
+Google — which a headless agent cannot walk through. `agent-qa@bright.blue` is the
+exception that keeps a password for exactly this reason. One script, run from a
+machine that has the service key:
 
 ```bash
 SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/create-qa-user.mjs

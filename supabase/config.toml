@@ -242,8 +242,8 @@ web3 = 30
 # setting it false switches the email provider off outright — which would take
 # the two identities that deliberately still hold passwords with it:
 # `will@secretlab.com` (break-glass, and not an @bright.blue address, so Google
-# is not available to it) and `agent-qa@bright.blue` (headless, signs in with the
-# anon key in scripts/verify-ui.mjs — no browser, so no OAuth redirect).
+# is not available to it) and `agent-qa@bright.blue` (headless — the verification
+# harnesses and the browser-qa agent have no browser to hand to an OAuth chooser).
 #
 # Password *signup* is closed by `enforce_verified_google_signup` instead, which
 # is a database trigger and therefore cannot be bypassed by calling GoTrue

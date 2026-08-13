@@ -28,8 +28,13 @@ The rules with teeth:
 - **`is_admin` and `can_ship` are guarded by a trigger, not a policy**, because RLS
   is row-scoped and cannot protect a single column. Do not drop
   `enforce_profiles_is_admin_guard`.
-- **No `anon` policies, and `enable_signup = false` stays false.** It is part of the
-  threat model, not a test inconvenience.
+- **No `anon` policies.** It is part of the threat model, not a test inconvenience.
+- **`enable_signup = true` is deliberate — do not "fix" it.** The access boundary is
+  `enforce_verified_google_signup`, a `BEFORE INSERT` trigger on `auth.users` that
+  admits only a Google identity at `@bright.blue`. The flag only decides whether a
+  first-time teammate can arrive without an admin action; the trigger decides who
+  gets in, and it binds the admin API too. Turning the flag off would remove the
+  frictionless path and widen nothing.
 - Development is cloud-first. Do **not** run `supabase start` or Docker. Write the
   migration as a new timestamped file in `supabase/migrations/`; do not edit one
   that already shipped.

@@ -4,17 +4,17 @@
 // shares the row, and that a member sees no editing affordance.
 //
 // Sessions come from the admin API's magic-link generator and are injected into
-// localStorage before first paint, which is exactly the state the app is in after
-// somebody clicks a link in their inbox. No account is created and no password is
-// set, because `enable_signup = false` is part of the threat model.
+// localStorage before first paint, which puts the app in the same state a real
+// sign-in leaves it. No account is created and no password is set: signup is
+// closed to everything but a Google identity at @bright.blue, and a harness that
+// had to widen that in order to run would be testing a different system.
 //
-// ⚠️ SIDE EFFECT ON REAL SIGN-INS. GoTrue keeps one outstanding magic-link token
-// per user, so `generateLink` for an address **replaces** whatever token is
-// already there and `verifyOtp` consumes it. Running this harness therefore
-// invalidates any link sitting unopened in that person's inbox, and they get
-// "Email link is invalid or has expired" — which looks like a broken product
-// rather than a test artefact. It uses the admin plus one member, and the admin
-// is a real human here. Warn them, or expect the support ticket.
+// The generator predates Google and survives because it still mints a real session
+// without knowing anyone's credential. Its old side effect — replacing an unopened
+// token in a real person's inbox, who then hits "Email link is invalid or has
+// expired" and reports the product as broken — is gone with the emails themselves.
+// A browser-driven QA agent should use the QA account's password instead; see
+// .cursor/agents/browser-qa.md.
 //
 // Usage: SUPABASE_URL=... SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
 //          node scripts/verify-ui.mjs
@@ -62,8 +62,8 @@ async function sessionFor(email) {
   return data.session
 }
 
-// A context that is already signed in before the app's first render, so the
-// magic-link callback never has to run.
+// A context that is already signed in before the app's first render, so no
+// redirect callback has to run.
 async function contextFor(browser, session, { dark = false } = {}) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },

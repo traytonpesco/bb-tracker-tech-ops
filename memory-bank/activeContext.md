@@ -1,13 +1,18 @@
 # Active Context
 
-_Last updated: 2026-08-04, after production-polish session (documents, timeline,
-feature requests, drag-to-link). **Start with `INVARIANTS.md`** — one page, every
+_Last updated: 2026-08-13, after the auth session that made Google the only way in
+and shipped it to production. **Start with `INVARIANTS.md`** — one page, every
 rule that constrains a change. Then **`plan_v2_snapshot.md` §8** for the five
 customer journeys and their wireframes (the spec) and **§11** for the timeline,
 the person lens and the lead picker. This file is the status and the decision
 log._
 
 ## Current focus
+
+**Live and in use.** v2 is deployed and the team signs in with Google; the work
+below is the reset that got it here, kept because it is the argument for the shape
+the product has. New work starts from the deferred list in §Next steps.
+
 **Product reset.** The app reproduced Odoo's clunk (two overlapping lifecycles,
 five views, 17-field tasks) instead of replacing it. v2 answers three questions —
 who is working on what, when it will be done, what the priorities are — plus fast
@@ -35,8 +40,8 @@ Phase 7 ran early: the cloud project is the dev database and `.env` points at it
 | 4 Ranking | Rebuilt against initiatives: admin drag on `/`, no cap, no `priorities` |
 | 5 Documents | Attach, chips, viewer, `/docs`, sidebar folder, drag-to-link, create-from-folder — **done** |
 | 6 Dates | Freshness done on tasks **and** initiatives; calendar still unwired |
-| 7 Go live | Cloud DB and auth config done; **SMTP + Vercel + roster remain blockers** |
-| 8 Email | Not started (Resend wiring in `config.toml` + Supabase config push) |
+| 7 Go live | **Done 2026-08-13** — deployed to `bb-tracker-alpha.vercel.app`, Google sign-in live |
+| 8 Email | **Dropped.** Google sends no mail, so there is nothing left for SMTP to deliver |
 | 11 Additions | **Done** — timeline on `/`, person lens, lead picker; browser-verified |
 
 Routing exists now (`react-router-dom`), so everything is linkable. §11 is built:
@@ -51,14 +56,24 @@ Two harnesses, both re-runnable, wired up as `npm run verify:rls`,
 `npm run verify:ui`, and `npm run verify` for everything including typecheck and
 build. Both need `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
 `SUPABASE_SERVICE_ROLE_KEY`; **neither creates an account or sets a password.**
-Sessions come from the admin API's magic-link generator and are injected into
-`localStorage` before first paint, which is the same state as clicking a link in
-an inbox — so a real admin *and* a real member can be driven without weakening
-`enable_signup = false`.
+That restraint used to be about tidiness and is now half the point: since
+2026-08-13 proving that signup is closed is something the harness tests, so an
+account it had to mint in order to run would be the bug it is looking for.
 
-- **`scripts/verify-rls.mjs`** — 23 checks. The admin gate holds against a real
+Both harnesses still mint their sessions with the admin API's magic-link generator
+and inject them into `localStorage` before first paint. That mechanism outlived the
+login it was named after, and deliberately: it produces a real session for any
+account without knowing or setting a credential, and its one old hazard — quietly
+superseding an unopened link in somebody's inbox — cannot happen now that no link
+is ever sent. A **browser** QA agent is the exception and should sign in with the
+QA account's password instead; see `.cursor/agents/browser-qa.md`.
+
+- **`scripts/verify-rls.mjs`** — 63 checks. The admin gate holds against a real
   member token, including the escalation path (see §6 in the plan). Includes
-  `feature_requests` submit + forgery block.
+  `feature_requests` submit + forgery block. Since 2026-08-13 it also attacks the
+  bare anon key that ships in the production bundle, and the signup boundary
+  itself — password signup at every shape of address, and the service role's
+  attempt to create a non-Google user, all of which must fail.
 - **`scripts/verify-ui.mjs`** — 35 checks in headless Chrome: Bob's three-click
   diagnosis, the landing rule in both directions, the avatar-navigates /
   chevron-edits split, lead assign **and** unassign asserted against the
@@ -100,17 +115,17 @@ fails.
   defaults. It silently loosened cloud's `otp_length` (8→6) and `max_frequency`
   (60s→1s); both are pinned back in `config.toml` with comments. Check the diff
   it prints before accepting it, every time.
-- `site_url` is `http://localhost:5173`. **This must change before Vercel**, with
-  the production URL added to `additional_redirect_urls`.
-- **Email delivery is the real go-live blocker, and Supabase cannot be the answer
-  (established 2026-08-04).** No custom SMTP is configured — the
-  `[auth.email.smtp]` block in `config.toml` is entirely commented out — so the
-  project is on Supabase's built-in sender, which per
-  [their docs](https://supabase.com/docs/guides/auth/auth-smtp) "will refuse to
-  deliver messages to addresses that are not part of the project's team" and "is
-  not meant for production use". Confirmed live: the admin receives links because
-  `will@secretlab.com` is on the Supabase org team; `priya@` and `jordan@` have
-  never had a token issued or signed in once.
+- `site_url` is the Vercel production URL, with `http://localhost:5173` kept in
+  `additional_redirect_urls` so the OAuth round trip works in dev.
+- **Email delivery was the go-live blocker until 2026-08-13, and then stopped
+  existing.** The argument below is kept because it is still the reason not to
+  reintroduce mail casually, but the blocker itself is gone: Google carries the
+  sign-in, so the product sends no mail at all and nothing in `api/`, `src/` or
+  `scripts/` calls a mail provider. Resend survives only as a commented-out
+  `[auth.email.smtp]` block in `config.toml`. **If a future feature needs to send
+  mail, custom SMTP is still the only real path** — the built-in Supabase sender
+  [refuses](https://supabase.com/docs/guides/auth/auth-smtp) any address outside
+  the project team and is not for production.
   - Adding teammates to the Supabase **org** would make the built-in sender reach
     them, and it is tempting because it needs no code. **Do not do this.** Org
     membership grants dashboard access to the project — keys, logs, the SQL
@@ -118,24 +133,43 @@ fails.
     a login email, and the hourly cap is a handful of messages project-wide
     anyway. The gate this whole app builds on is `profiles.is_admin`; org
     membership routes straight around it.
-  - Custom SMTP is the only real path: it delivers to every address, starts at 30
-    messages/hour (adjustable), and lets mail come from a bright.blue domain.
-- **Running the verification harnesses invalidates outstanding magic links.**
-  GoTrue keeps one token per user per type, so `generateLink` supersedes whatever
-  is unopened in that person's inbox and `verifyOtp` consumes it. A human who
-  clicks an older link then sees "Email link is invalid or has expired" and
-  reasonably reports the product as broken. This already happened once. Warn
-  before running, or request a fresh link afterwards.
 - The admin is `will@secretlab.com` — the seeded `will@bright.blue` was a
-  fabricated address at a domain whose mailboxes do not exist. The remaining
-  four seeded users are still fake `@bright.blue` identities and are placeholders
-  until the real roster arrives.
-- Email delivery is unproven. A magic link was accepted and dispatched by
-  Supabase's built-in sender, which only delivers to members of the Supabase
-  org and caps at a couple per hour. Resend is still required before anyone
-  else can log in.
+  fabricated address at a domain whose mailboxes do not exist. `charles@bright.blue`
+  is the second admin. The seeded placeholder identities are gone; the four real
+  accounts are the roster.
 - `.env` points at **cloud**. Local Supabase URLs are commented out — leave them
   that way. **`supabase start` is not part of the workflow.**
+
+## Google is the only way in (2026-08-13, shipped to production)
+
+The shared password is retired and humans authenticate to Google. The rules live
+in `INVARIANTS.md`; what belongs here is why the shape is what it is.
+
+- **The boundary is a database trigger, not a client check.**
+  `enforce_verified_google_signup` fires `BEFORE INSERT ON auth.users` and admits a
+  new account only when the provider is Google *and* the address is `@bright.blue`.
+  It was put there rather than in the app because the admin API is a signup path
+  too — a check the client owns is a check the service role walks past.
+  `enforce_email_change_domain` closes the obvious follow-up, which is signing up
+  legitimately and then moving the address.
+- **`hd=bright.blue` is a hint and nothing else.** It pre-filters Google's account
+  chooser, which is a real kindness on a laptop signed into three Googles, but it
+  rides in a URL the browser controls. Strip it and you still meet the trigger.
+- **Two identities keep passwords on purpose.** `will@secretlab.com` is break-glass
+  and *cannot* use Google — wrong domain, by design, so it still works on the day
+  the OAuth app is the thing that broke. `agent-qa@bright.blue` is headless and has
+  no browser to redirect. Both reach the app through the folded-away password form
+  on the login screen. Everyone else has a random password nobody kept.
+- **The password form is one click down, not absent.** Visible enough to save the
+  day the OAuth app breaks, quiet enough that nobody reaches for it by habit.
+- **Agent runs now stop at an open pull request.** `/api/agents/sync` no longer
+  merges; a run that passes its own QA parks as `awaiting_review` and waits for a
+  human to read the diff. The endpoint needs `can_ship` or the cron secret, because
+  every tick spends money. With no `CRON_SECRET` set the code falls through to
+  requiring `can_ship`, which is the right direction to fail.
+- **Consequence worth remembering:** rotating the shared password off an account
+  whose only remaining route is Google locks it out if that Google does not exist.
+  Check for a `google` identity on the user before rotating the next one.
 
 ## The demolition is finished (closed out 2026-08-04)
 
@@ -451,37 +485,38 @@ exercised manually on `:5173`.
 
 ## Next steps
 
-**MVP feature work from the plan is done.** What remains is go-live infrastructure
-and deferred routes — not blockers for merging code, but blockers for *users
-logging in*.
+**MVP feature work and go-live are both done.** The app is deployed, the team signs
+in with Google, and every item that used to sit here as a production blocker is
+closed. What is left is deferred routes and operational chores.
 
-### Before production (required)
+### Before production — all closed 2026-08-13
 
-1. **Custom SMTP (Resend)** — see §Cloud project above. Without it, only Supabase
-   org members receive magic links.
-2. **Auth redirect URLs** — set `site_url` to the Vercel production URL; keep
-   `http://localhost:5173` in `additional_redirect_urls` for local dev.
-3. **Vercel env** — `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (never the
-   service role key).
-4. **Cloud migrations** — all seven migrations on `agrllejcrhkppakblsww`, including
-   `20260804141728_feature_requests.sql` (`supabase db push`).
-5. **Real roster** — replace seeded `@bright.blue` placeholders; confirm `is_admin`.
-6. **Verification pass** — `npm run verify` (needs service role key in `.env`).
-   Warn teammates: running the harness invalidates outstanding magic links.
+Kept as a record of what "ready" meant, because the answers are the reasons:
+
+- [x] All migrations applied on cloud
+- [x] ~~Resend SMTP~~ — dropped; Google sends the mail, so the product sends none
+- [x] `site_url` + redirect URLs updated for the production domain
+- [x] Vercel env vars set; production build succeeds
+- [x] `npm run verify` green — 63/63 on `verify:rls`
+- [x] Real roster — four real accounts, two admins, no seeded placeholders
+- [x] Deployed to `bb-tracker-alpha.vercel.app` from `main`
 
 ### Deferred (not required for first production cut)
 
 - **`/archive`** — archive works in the slide-over; no list/restore route yet.
 - **`/calendar`** — component exists, no route.
 - **Document archive** — no soft-delete mutation from the UI yet.
-### Merge / deploy checklist
 
-- [ ] All migrations applied on cloud
-- [ ] Resend SMTP live; a non-org `@bright.blue` address receives a magic link
-- [ ] `site_url` + redirect URLs updated for production domain
-- [ ] Vercel env vars set; production build succeeds
-- [ ] `npm run verify` green (or harnesses run once before deploy)
-- [ ] Merge `feat/v2-demolition` → `main`; deploy Vercel from `main`
+### Operational, carried forward
+
+- **Offboarding is manual and explicit**: revoke the Supabase sessions and disable
+  the user. Session timeboxes are a Pro-plan feature and this org is on Free, so a
+  laptop that keeps its session keeps it until someone acts.
+- **Two-factor on the admins' Google accounts is now load-bearing.** `is_admin` can
+  grant `can_ship` to anyone including itself, so a compromised Google is a
+  compromised budget. Nothing in this repo can enforce that.
+- **Leaked-password protection is off** in the Supabase dashboard. It is one toggle
+  and only reaches the two password identities, but there is no reason not to.
 
 ## Next steps (superseded 2026-08-04)
 

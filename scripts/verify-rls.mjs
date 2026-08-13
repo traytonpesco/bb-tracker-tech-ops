@@ -15,9 +15,10 @@
 // @bright.blue, and a test that weakens that to run is not a test of the shipped
 // system.
 //
-// ⚠️ Running this invalidates any unopened magic link in the inbox of the accounts
-// it uses — GoTrue keeps one outstanding token per user, so minting a new one
-// supersedes it. See the longer note in verify-ui.mjs.
+// The generator is still the right tool even though nobody signs in by email any
+// more: it produces a real session without knowing or setting a credential. Its
+// old side effect — superseding an unopened link in somebody's inbox and making
+// the product look broken — cannot happen now that no link is ever sent.
 //
 // Usage: SUPABASE_URL=... SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
 //          node scripts/verify-rls.mjs
