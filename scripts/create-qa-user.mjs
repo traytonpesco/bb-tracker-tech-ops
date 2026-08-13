@@ -1,10 +1,24 @@
-// Creates the account `browser-qa` signs in as.
+// Rotates the password on the account `browser-qa` signs in as.
 //
-// The app is magic-link only and `enable_signup = false`, so QA cannot get itself a
-// session and there is no sign-in form for an agent to fill in. This makes one
-// account with a password, once, so the agent can authenticate with the *anon* key
-// and inject the session — the same shape as scripts/verify-ui.mjs, minus the
-// service-role key, which never leaves this machine.
+// Humans reach this app through Google, which needs a browser to redirect and a
+// consent screen to click, and QA has neither. So this one account authenticates
+// with a password and the *anon* key, and injects the session — the same shape as
+// scripts/verify-ui.mjs, minus the service-role key, which never leaves this
+// machine.
+//
+// It no longer lives up to its name on a cold start, and that is deliberate.
+// `enforce_verified_google_signup` is a BEFORE INSERT trigger on auth.users, so it
+// binds the admin API exactly as it binds the browser: this script can rotate the
+// existing account's password all day and cannot bring a new one into being. If
+// the QA account is ever actually lost, recreating it is a deliberate, visible
+// operation against the database rather than something a script does quietly:
+//
+//   alter table auth.users disable trigger enforce_verified_google_signup;
+//   -- run this script
+//   alter table auth.users enable trigger enforce_verified_google_signup;
+//
+// Re-enabling it is not optional. Leaving that trigger off is the same as leaving
+// the front door open, because it is the front door.
 //
 // The account is a plain member and must stay one. It shows up in People like any
 // teammate, which is why it is named so nobody wonders who joined.
@@ -23,13 +37,13 @@ if (!SUPA_URL || !SERVICE) {
   process.exit(2)
 }
 
-// enforce_allowed_signup_domain is a BEFORE INSERT trigger on auth.users, so it
-// fires for the admin API too. Fail here with the real reason rather than letting
-// Postgres return it as an opaque signup error.
-const ALLOWED = ['bright.blue', 'secretlab.com']
+// A local copy of the boundary's domain rule, so the common typo fails with the
+// real reason instead of an opaque signup error from Postgres. It is not the
+// check that matters — enforce_verified_google_signup is, and it will refuse this
+// address for not being a Google identity regardless of what this says.
 const domain = EMAIL.split('@')[1]?.toLowerCase()
-if (!ALLOWED.includes(domain)) {
-  console.error(`${EMAIL} is not on the signup allow-list (${ALLOWED.join(', ')}). Set BBCT_QA_EMAIL to an allowed domain.`)
+if (domain !== 'bright.blue') {
+  console.error(`${EMAIL} is not an @bright.blue address. Set BBCT_QA_EMAIL to one.`)
   process.exit(2)
 }
 
@@ -65,6 +79,8 @@ if (error) {
     console.log(`${EMAIL} already existed — password rotated.`)
   } else {
     console.error(`Could not create ${EMAIL}: ${error.message}`)
+    console.error('\nIf that reads as a database error saving the user, it is the signup boundary')
+    console.error('refusing a non-Google identity. See the note at the top of this file.')
     process.exit(1)
   }
 } else {

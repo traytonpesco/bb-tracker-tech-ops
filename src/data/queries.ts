@@ -604,6 +604,7 @@ export type FeatureRequestResolution = 'shipped' | 'declined'
 export type FeatureRunStatus =
   | 'queued'
   | 'running'
+  | 'awaiting_review'
   | 'needs_attention'
   | 'shipped'
   | 'failed'
@@ -722,18 +723,28 @@ export function useFeatureRequests() {
 }
 
 /**
- * Drives the server's poll of Cursor while anyone is watching a live run.
+ * Drives the server's poll of Cursor while someone who may spend on it is watching
+ * a live run.
  *
  * The status of a remote VM does not arrive on its own: Realtime tells the page
  * when the runs table changes, but something has to make it change. A cron would
  * do it too, and should on a plan that allows a sub-daily one — this exists so the
  * pipeline also works without one, on the reasonable assumption that the person
  * who accepted a request is looking at it.
+ *
+ * `can_ship` gates it because the endpoint gates it: advancing a run buys Cursor
+ * calls, so `/api/agents/sync` refuses anyone else and a member's tick would be a
+ * guaranteed 401 every twenty seconds. Members still watch the card move — the row
+ * arrives over Realtime the moment whoever holds the flag, or the cron, advances
+ * it. Nobody with the flag watching means nothing advances, which is the price of
+ * not leaving a paid endpoint open to the whole team.
  */
 export function useFeatureRunSync(active: boolean) {
+  const { profile } = useAuth()
+  const canShip = Boolean(profile?.can_ship)
   const qc = useQueryClient()
   useEffect(() => {
-    if (!active) return
+    if (!active || !canShip) return
     let cancelled = false
 
     const tick = async () => {
@@ -758,7 +769,7 @@ export function useFeatureRunSync(active: boolean) {
       cancelled = true
       clearInterval(timer)
     }
-  }, [active, qc])
+  }, [active, canShip, qc])
 }
 
 // ---------------------------------------------------------------------------

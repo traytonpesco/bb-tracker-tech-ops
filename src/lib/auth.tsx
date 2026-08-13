@@ -25,8 +25,6 @@ export interface Profile {
 
 export interface SignInResult {
   error: string | null
-  /** The address belongs to an account holding its own password. Ask for it. */
-  needsPassword?: boolean
 }
 
 interface AuthContextValue {
@@ -34,44 +32,78 @@ interface AuthContextValue {
   user: User | null
   profile: Profile | null
   loading: boolean
-  signInWithEmail: (email: string, password?: string) => Promise<SignInResult>
+  /** Hands the browser to Google. Resolves only if the redirect never happened. */
+  signInWithGoogle: () => Promise<SignInResult>
+  signInWithPassword: (email: string, password: string) => Promise<SignInResult>
   signOut: () => Promise<void>
+  /** A refusal from the OAuth callback, which arrives as a URL and not a response. */
+  authError: string | null
+  clearAuthError: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
-// Mirrors the allow-list enforced server-side by the enforce_allowed_signup_domain
-// trigger (20260804150754_restrict_signup_email_domains.sql). Keep the two in
-// step: this copy only saves a round trip for the common case (wrong domain);
-// the trigger is what actually blocks anyone who skips this and hits the API
-// directly, so it is safe for this list to be visible in client code.
-const ALLOWED_SIGNUP_DOMAINS = ['bright.blue', 'secretlab.com']
+/**
+ * An account-picker hint and nothing else. Google honours it by pre-filtering the
+ * chooser to bright.blue accounts, which is a real kindness on a personal laptop
+ * signed into three Googles — but it rides in a query parameter on a URL the
+ * browser fully controls, so anyone who wants to can strip it and come back with
+ * a personal account. `enforce_verified_google_signup` is what decides; this only
+ * decides what the chooser looks like. Never reason about it as a restriction.
+ */
+const GOOGLE_HOSTED_DOMAIN_HINT = 'bright.blue'
 
-function isAllowedSignupEmail(email: string): boolean {
-  const domain = email.split('@')[1]?.toLowerCase()
-  return Boolean(domain) && ALLOWED_SIGNUP_DOMAINS.includes(domain)
+/**
+ * GoTrue cannot return a response to a redirect, so a callback it refused comes
+ * back as the app's own URL with the failure written into it — in the query
+ * string under PKCE, in the fragment under the implicit flow. Reading both is
+ * cheaper than depending on which flow @supabase/supabase-js defaults to this
+ * major version. Cleared from the address bar on the way out so a refresh, or a
+ * pasted link, does not resurrect an error about something that already happened.
+ */
+function consumeCallbackError(): string | null {
+  if (typeof window === 'undefined') return null
+  const query = new URLSearchParams(window.location.search)
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+  const description = query.get('error_description') ?? fragment.get('error_description')
+  const code = query.get('error') ?? fragment.get('error')
+  if (!description && !code) return null
+
+  window.history.replaceState({}, '', window.location.pathname)
+  return description ?? code
 }
 
 /**
- * Changed 2026-08-04: dropped magic-link/OTP entirely, so login needs no
- * working email delivery (Resend/SMTP) at all. Every allowed-domain email
- * shares this one password behind the scenes — the user never sees a
- * password field, so this buys nothing as a secret and is not meant to.
- * `enforce_allowed_signup_domain` (20260804150754_...sql) is what still keeps
- * this closed to the internet; within the team, typing anyone's address logs
- * you in as them, no proof of ownership required. That tradeoff was explicit
- * and requested — see the chat, not a plan section, since this reverses
- * plan_v2_snapshot.md's whole "real auth" premise.
- *
- * Narrowed 2026-08-12: an account whose password has been rotated away from
- * this one falls out of the frictionless path and must type its own. That is
- * how `can_ship` stops being one guessable address away from spending money
- * (scripts/protect-account.mjs). There is deliberately no list of protected
- * addresses in the client: the set is whichever accounts no longer answer to
- * the shared password, so protecting one is a Supabase operation and never a
- * deploy, and the client cannot be read to learn who is worth attacking.
+ * Read at module load rather than from a `useState` initializer, because reading
+ * is destructive — it strips the parameters from the address bar — and React
+ * deliberately runs those initializers twice under StrictMode to expose exactly
+ * this kind of impurity. The second run found a URL the first had already
+ * cleaned, so the error rendered as nothing at all and a rejected user was
+ * returned to an unchanged login screen with no idea why.
  */
-const SHARED_LOGIN_PASSWORD = 'bb-connect-shared-2026'
+const CALLBACK_ERROR = consumeCallbackError()
+
+/**
+ * The boundary refuses an outside-domain user by raising inside a trigger, and by
+ * the time that reaches the browser GoTrue has flattened it to its own wording
+ * for whoever configured the project. "Database error saving new user" is what a
+ * rejection from `enforce_verified_google_signup` looks like from here — the
+ * trigger's message text does not survive the trip — so it has to be recognised
+ * by shape and translated back into the thing that actually went wrong.
+ */
+function readableAuthError(raw: string): string {
+  const message = raw.toLowerCase()
+  if (/database error (saving|granting)|unexpected_failure/.test(message)) {
+    return `That Google account is not an @${GOOGLE_HOSTED_DOMAIN_HINT} address. Sign in with your work account.`
+  }
+  if (/signups? not allowed|access_denied/.test(message)) {
+    return 'Sign-in was cancelled or is not permitted for that account.'
+  }
+  if (/rate limit|too many/.test(message)) {
+    return 'Too many attempts. Wait a minute, then try again.'
+  }
+  return raw
+}
 
 async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -91,6 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [authError, setAuthError] = useState<string | null>(
+    CALLBACK_ERROR ? readableAuthError(CALLBACK_ERROR) : null
+  )
   // Discards a profile fetch that resolves after a newer session has already
   // superseded it (e.g. rapid sign-out/sign-in).
   const requestId = useRef(0)
@@ -133,82 +168,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [qc])
 
-  const domainErrorMessage = () =>
-    `Only ${ALLOWED_SIGNUP_DOMAINS.map((d) => '@' + d).join(' and ')} addresses can sign in. Ask an admin if you need access.`
-
   /**
-   * GoTrue's own wording is written for whoever configured the project, not for
-   * whoever is trying to get in. "Database error saving new user" is what a
-   * rejection from enforce_allowed_signup_domain looks like by the time it
-   * reaches the client — GoTrue does not forward the trigger's own message
-   * text. The domain precheck in signInWithEmail catches this up front for the
-   * normal case, so this mapping is only the fallback for anyone who bypasses
-   * that (or if the two allow-lists ever drift).
+   * The only door for a human. Nothing is checked here — not the domain, not
+   * whether an account exists — because a check in this file is a check the
+   * attacker edits out. The browser leaves for Google and comes back holding a
+   * session or holding a refusal; either way the decision was made server-side.
+   *
+   * `prompt: 'select_account'` because the alternative silently reuses whichever
+   * Google the browser last used, which on a shared machine signs you in as your
+   * colleague and looks like a bug in the app.
    */
-  const loginErrorMessage = (error: { message: string; status?: number }) => {
-    const message = error.message.toLowerCase()
-    if (/signups? not allowed/.test(message)) {
-      return 'Sign-ins are currently disabled. Ask an admin to add you.'
-    }
-    if (/database error saving new user/.test(message)) {
-      return domainErrorMessage()
-    }
-    if (error.status === 429 || /rate limit|too many/.test(message)) {
-      return 'Too many attempts. Wait a minute, then try again.'
-    }
-    return error.message
+  const signInWithGoogle = async (): Promise<SignInResult> => {
+    setAuthError(null)
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+        queryParams: { hd: GOOGLE_HOSTED_DOMAIN_HINT, prompt: 'select_account' }
+      }
+    })
+    // Only reached if the redirect never started; success navigates away.
+    return { error: error ? readableAuthError(error.message) : null }
   }
 
   /**
-   * One box, no password field, no email round trip. Tries signing in with the
-   * shared password first (the common case — the account already exists,
-   * seeded or from a previous visit); a fresh email falls through to signUp,
-   * which both creates the account and returns a live session in the same
-   * call because `enable_confirmations = false` — no confirmation email, no
-   * magic link, no dependency on SMTP/Resend being configured at all.
-   * enforce_allowed_signup_domain fires on that insert exactly as it does for
-   * any other signup path, so the domain restriction still holds.
+   * Break glass, and the headless path. Deliberately not the primary action and
+   * deliberately not removed: `will@secretlab.com` is not an @bright.blue address
+   * so Google cannot let it in at all, and it is the account that has to work on
+   * the day the OAuth app is the thing that is broken. `agent-qa@bright.blue`
+   * uses the same grant from Node, where there is no browser to redirect.
+   *
+   * Every password reaching here is unique to one account — the shared one is
+   * gone — so this is a real credential check rather than a formality.
    */
-  const signInWithEmail = async (email: string, password?: string): Promise<SignInResult> => {
-    if (!isAllowedSignupEmail(email)) {
-      return { error: domainErrorMessage() }
-    }
-
-    if (password) {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (!error) return { error: null }
-      // Staying on the password step matters: dropping back to one box would let
-      // the next submit try the shared password again and read as a different
-      // failure, which is how someone concludes the account is broken.
-      const wrong = error.status === 400 || /invalid login credentials/i.test(error.message)
-      return {
-        error: wrong ? 'That password is not right.' : loginErrorMessage(error),
-        needsPassword: true
-      }
-    }
-
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password: SHARED_LOGIN_PASSWORD
-    })
-    if (!signInError) return { error: null }
-
-    const { error: signUpError } = await supabase.auth.signUp({
-      email,
-      password: SHARED_LOGIN_PASSWORD
-    })
-    if (!signUpError) {
-      // handle_new_user() already inserted the profile row; pull it into People
-      // for this session immediately (other clients get it via realtime).
-      qc.invalidateQueries({ queryKey: PROFILES_QUERY_KEY })
-      return { error: null }
-    }
-    // The account exists but does not answer to the shared password, so it holds
-    // one of its own. Not an error yet — ask for it.
-    if (signUpError.status === 422 || /already registered/i.test(signUpError.message)) {
-      return { error: null, needsPassword: true }
-    }
-    return { error: loginErrorMessage(signUpError) }
+  const signInWithPassword = async (email: string, password: string): Promise<SignInResult> => {
+    setAuthError(null)
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (!error) return { error: null }
+    const wrong = error.status === 400 || /invalid login credentials/i.test(error.message)
+    return { error: wrong ? 'That email and password do not match an account.' : readableAuthError(error.message) }
   }
 
   const signOut = async () => {
@@ -222,8 +220,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user: session?.user ?? null,
         profile,
         loading,
-        signInWithEmail,
-        signOut
+        signInWithGoogle,
+        signInWithPassword,
+        signOut,
+        authError,
+        clearAuthError: () => setAuthError(null)
       }}
     >
       {children}

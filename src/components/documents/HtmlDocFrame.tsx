@@ -18,6 +18,12 @@ export interface HtmlDocFrameProps {
 // old scrollHeight approach always read back the iframe's own height for such
 // layouts, leaving them clipped). DOMPurify is intentionally not applied — the
 // sandbox is the boundary and sanitizing would break the doc's own scripts/CSS.
+// This frame is also why the app ships no Content-Security-Policy: a srcdoc
+// document inherits its embedder's policy and cannot opt back out of it
+// (w3c/webappsec-csp#700), so any script-src or style-src set on the tracker
+// would silently break every doc that draws itself with its own JS. Clickjacking
+// is covered by `X-Frame-Options` in vercel.json, which is a response header and
+// so never reaches this frame.
 export function HtmlDocFrame({ html, title = 'HTML document', className }: HtmlDocFrameProps) {
   return (
     <iframe

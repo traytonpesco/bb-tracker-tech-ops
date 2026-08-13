@@ -65,22 +65,39 @@ non-archived **top-level** tasks. Subtasks do not count toward it (§2).
   row-scoped and cannot guard a single column. `authenticated` genuinely holds a
   column-level UPDATE grant on it; `enforce_profiles_is_admin_guard` is the only
   thing standing there. Do not drop it (§6).
-- **`can_ship` is a capability, not a second role.** It is the one flag that can
-  merge code to main without a human reading it, so it rides the same trigger as
-  `is_admin` and only an admin may grant it. Admin remains the only *role*
-  distinction; do not grow this into a role table. See `docs/agent-shipping.md`.
+- **`can_ship` is a capability, not a second role.** It is the flag that spends
+  money without asking — every run it starts is an unbounded bill on a machine
+  nobody is watching — so it rides the same trigger as `is_admin` and only an
+  admin may grant it. Admin remains the only *role* distinction; do not grow this
+  into a role table. See `docs/agent-shipping.md`.
 - **Agent runs are server-written.** `feature_request_runs` grants
   `authenticated` nothing but `select`. A run's status is a claim about a remote
-  machine, and the browser has no standing to make it — launching goes through
-  `/api/agents/launch`, which checks `can_ship()` server-side.
+  machine, and the browser has no standing to make it. Both endpoints that move
+  one — `/api/agents/launch` and `/api/agents/sync` — check `can_ship`
+  server-side, because advancing a run costs as much as starting one.
+- **An agent run ends at an open pull request.** Nothing in this app merges to
+  main; the verdict that would gate it is the agent's own and nothing re-checks
+  it. `awaiting_review` is the terminal success, and a human does the rest.
 - **Refusals have two shapes.** `UPDATE`/`DELETE` come back `200` with **zero
   rows**; `INSERT` raises a real `42501`. Every mutation must route through
   `requireRows`, which turns both into a visible `PermissionError`. A write that
   skips it reports success on a refusal (`mutations.ts` header, §6).
 - Hiding a button is not a permission. `scripts/verify-rls.mjs` attacks every
-  write with a real member token; keep it passing.
-- **No `anon` policies.** `enable_signup = false` in `supabase/config.toml` is
-  part of the threat model — do not flip it, not even to make a test easier.
+  write with a real member token, the anon key with no session at all, and the
+  signup boundary itself; keep all three passing.
+- **A human gets in through Google and no other way.** The boundary is
+  `enforce_verified_google_signup`, a BEFORE INSERT trigger on `auth.users` that
+  admits a new user only when the provider is Google *and* the address is
+  `@bright.blue`. It is a trigger and not a client check, not a config flag and
+  not a Supabase hook, because it has to bind the admin API too — and it does,
+  which is why `create-qa-user.mjs` can no longer create anything. The two
+  exceptions are named, not implied: `will@secretlab.com` (break-glass, wrong
+  domain for Google) and `agent-qa@bright.blue` (headless, no browser to
+  redirect). Both hold unique passwords. Do not add a third.
+- `hd=bright.blue` on the Google request is an account-picker hint. It travels in
+  a URL the browser controls and is never authorization.
+- **No `anon` policies.** `[auth] enable_signup = true` is *not* the access
+  boundary and reads like one — the trigger above is. Leave both alone.
 
 ## Logic that lives in exactly one place
 

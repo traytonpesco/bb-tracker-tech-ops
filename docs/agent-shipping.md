@@ -1,7 +1,8 @@
 # Shipping a feature request without leaving the tracker
 
 Accept a request on `/features` and a cloud agent implements it, tests it in a
-browser, and merges it to main. No second approval, no localhost, no Cursor window.
+browser, and leaves a pull request with your name on the review. No localhost, no
+Cursor window, and no code reaching main that nobody read.
 
 ## The path a request takes
 
@@ -20,13 +21,26 @@ browser, and merges it to main. No second approval, no localhost, no Cursor wind
    browser, and reports. It is `readonly: true` on purpose — the thing writing the
    verdict has no stake in the verdict.
 6. The agent closes with a `<<<BBCT-RESULT … BBCT-RESULT>>>` JSON block.
-7. `/api/agents/sync` reads the run. `PASS` squash-merges the PR and marks the
-   request shipped; Vercel deploys main. `FAIL` sends one follow-up run with the QA
-   finding, and if that also fails the card turns amber and says **Needs you**.
+7. `/api/agents/sync` reads the run. `PASS` parks it as `awaiting_review` and the
+   card turns green with a link to the PR — **that is where the automation stops.**
+   `FAIL` sends one follow-up run with the QA finding, and if that also fails the
+   card turns amber and says **Needs you**.
+8. You read the diff and merge it on GitHub, and Vercel deploys main. An admin then
+   presses **Mark shipped** on the card, because nothing tells the tracker you
+   merged — see *What the tracker does not know* below.
 
 The sync endpoint is driven by the page: while any run is live, `/features` calls it
-every 20 seconds. Nothing breaks if you close the tab — the run keeps going and the
-next person to open the page advances it.
+every 20 seconds — but only from a browser signed in as someone with `can_ship`,
+because each call spends Cursor requests and can buy the one paid retry. A teammate
+without the flag still watches the card move over Realtime; they just do not drive
+it. If nobody with the flag has the page open, runs sit still until someone does or
+until the cron below runs.
+
+**Merging is deliberately not automated.** The verdict that gates it is the agent's
+own and nothing re-checks it, so a confidently wrong `PASS` is indistinguishable
+from a real one until somebody reads the diff. Reading it is the only place that
+gets caught, and it is cheap next to a broken main. The cost is honest: a run that
+finishes at 2am waits for a person.
 
 ## Setup
 
@@ -35,10 +49,12 @@ next person to open the page advances it.
 ```bash
 supabase db push        # 20260812100000_agent_shipping.sql
                         # 20260812220702_agent_run_sync_throttle.sql
+                        # 20260812231500_agent_run_awaiting_review.sql
 ```
 
 Adds `profiles.can_ship`, `public.can_ship()`, and `feature_request_runs`, then
-`feature_request_runs.last_synced_at` and `public.claim_run_for_sync()`.
+`feature_request_runs.last_synced_at` and `public.claim_run_for_sync()`, then the
+`awaiting_review` run status.
 
 ### 2. Give yourself the flag
 
@@ -95,21 +111,18 @@ the `model:` frontmatter in `.cursor/agents/fast-implementer.md` (`composer-2`) 
 the orchestrator id and refuses with a readable message; the subagent ids are only
 checked when the agent runs, so fix those by hand if the list disagrees.
 
-### 5. GitHub token
-
-A fine-grained PAT on `willy5xx/bb-connect-tracker` with **Pull requests: read and
-write** and **Contents: read and write**. This is the credential that puts code in
-production.
-
-### 6. Vercel environment variables
+### 5. Vercel environment variables
 
 None of these are `VITE_` prefixed. Anything `VITE_` is compiled into the bundle, and
-three of these can write to production.
+these bypass RLS, spend money and sign in as a real account.
+
+There is no GitHub credential in this list, and that is the point: nothing in this
+app writes to the repository. The agent's branch and PR are Cursor's doing, through
+the Cursor GitHub app from step 4, and the merge is a person's.
 
 | Variable | Value |
 | --- | --- |
 | `CURSOR_API_KEY` | from step 4 |
-| `GITHUB_TOKEN` | from step 5 |
 | `SUPABASE_URL` | same project as `VITE_SUPABASE_URL` — the bare project URL, no `/rest/v1` |
 | `SUPABASE_ANON_KEY` | same as `VITE_SUPABASE_ANON_KEY` |
 | `SUPABASE_SERVICE_ROLE_KEY` | server only — never sent to the agent |
@@ -126,10 +139,11 @@ switch to reach for if an agent is loose. A value that is not a whole number is 
 startup error rather than a fall back to the default — a cap that silently reverts
 is a cap nobody is enforcing.
 
-### 7. Optional: a cron instead of the page
+### 6. Optional: a cron instead of the page
 
-Page-driven polling means a run advances only while someone has `/features` open. On
-a plan that allows a sub-daily cron, add to `vercel.json` and set `CRON_SECRET`:
+Page-driven polling means a run advances only while someone with `can_ship` has
+`/features` open. On a plan that allows a sub-daily cron, add to `vercel.json` and
+set `CRON_SECRET`:
 
 ```json
 "crons": [{ "path": "/api/agents/sync", "schedule": "*/5 * * * *" }]
@@ -147,10 +161,24 @@ rolls back. If you start seeing debris, the fix is a second Supabase project for
 not a stricter prompt.
 
 **The verdict is self-reported.** Nothing downstream re-checks the agent's `PASS`.
-The prompt says so in as many words, and an unparseable or missing verdict is read
-as `FAIL`, so the failure mode is a run that parks rather than a merge nobody meant.
-But a confidently wrong `PASS` merges to main. The PR is the record — read the ones
-that ship for the first few weeks.
+An unparseable or missing verdict is read as `FAIL`, so the failure mode is a run
+that parks rather than one that overstates itself. A confident `PASS` is worth
+exactly what the agent's browser QA was worth, which is why it buys a review and
+not a merge. Read the diff, not the summary.
+
+**Who may advance a run.** `/api/agents/sync` needs either the `CRON_SECRET` or a
+session holding `can_ship` — the same capability `/api/agents/launch` checks. Every
+tick costs Cursor requests and can send the one paid retry, so a signed-in session
+is not enough. `feature_request_runs` stays readable by everyone; watching is free,
+driving is not.
+
+**What the tracker does not know.** Whether the PR was merged. There is no GitHub
+webhook and no credential to poll with, so the run stops at `awaiting_review` and
+stays there forever — `shipped` on a run is a status nothing writes. What does
+move is `feature_requests.resolution`, and only because an admin presses **Mark
+shipped** on the card. Forget to, and the request sits in the open queue with a
+merged PR attached. If that turns out to bite, the fix is a webhook that closes the
+loop honestly, not the tracker guessing from the fact that QA passed.
 
 **One run per request, two attempts total.** Enforced by a partial unique index and
 by `attempt between 1 and 2` on the table, not only by the code. Pressing **Build

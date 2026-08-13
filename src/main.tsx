@@ -34,9 +34,9 @@ try {
 const root = document.getElementById('root')
 if (!root) throw new Error('index.html is missing #root')
 
-// The router sits outside AuthGate so that a magic-link return lands on a real
-// URL, but no route renders until the session has resolved — routing decisions
-// on `/` depend on who you are (see the landing rule in App.tsx).
+// The router sits outside AuthGate so that the return leg of the OAuth redirect
+// lands on a real URL, but no route renders until the session has resolved —
+// routing decisions on `/` depend on who you are (see the landing rule in App.tsx).
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

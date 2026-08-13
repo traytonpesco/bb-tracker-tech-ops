@@ -1,14 +1,14 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { config } from '../_lib/env.js'
-import { accessTokenFrom, callerFrom, serviceClient } from '../_lib/db.js'
+import { AuthError, accessTokenFrom, callerFrom, requireCanShip, serviceClient } from '../_lib/db.js'
 import { followUp, getRun, type RunView } from '../_lib/cursor.js'
-import { mergePullRequest } from '../_lib/github.js'
 import { buildRetryPrompt, parseVerdict } from '../_lib/prompt.js'
 
 /**
  * Advance every open run: read its status from Cursor, and act on the terminal ones.
- * This is the only place a feature request becomes `shipped`.
+ * A run ends at an open pull request; merging it is a human's job, so nothing here
+ * touches main or resolves the feature request.
  *
  * Polling rather than webhooks because v1 does not have them yet, and because a
  * poll that misses a tick self-heals while a missed webhook is a run stuck forever.
@@ -17,22 +17,28 @@ import { buildRetryPrompt, parseVerdict } from '../_lib/prompt.js'
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const db = serviceClient()
 
-  // Either the cron calls this, or a browser watching a card does. Both are fine;
-  // an anonymous caller is not, because a run's status is worth money to move.
+  // Advancing a run buys Cursor calls and can send the one paid retry, so this is a
+  // spend endpoint wearing a poll's clothes. `can_ship` is already the capability to
+  // spend on this pipeline and `/api/agents/launch` checks it the same way; letting
+  // any signed-in session drive it meant the cheapest account on the team could run
+  // up the bill. The cron is the other legitimate caller and carries its own secret.
   const cronSecret = config.cronSecret()
   const cronAuth = req.headers.authorization
-  const authorized =
-    (cronSecret && cronAuth === `Bearer ${cronSecret}`) ||
-    (await callerFrom(db, accessTokenFrom(req)).then(
-      () => true,
-      () => false
-    ))
-
-  if (!authorized) return res.status(401).json({ error: 'Not authorized' })
+  if (!cronSecret || cronAuth !== `Bearer ${cronSecret}`) {
+    try {
+      requireCanShip(await callerFrom(db, accessTokenFrom(req)))
+    } catch (err) {
+      // Every failure here is a refusal, including the ones that are our fault: a
+      // profiles read that errors tells us nothing about the caller, and the open
+      // reading of "we could not check" is how an endpoint stops being checked.
+      const status = err instanceof AuthError ? err.status : 401
+      return res.status(status).json({ error: err instanceof Error ? err.message : 'Not authorized' })
+    }
+  }
 
   const { data: runs, error } = await db
     .from('feature_request_runs')
-    .select('id, feature_request_id, status, attempt, cursor_agent_id, cursor_run_id, created_at, feature_requests(title)')
+    .select('id, status, attempt, cursor_agent_id, cursor_run_id, created_at')
     .in('status', ['queued', 'running'])
 
   if (error) return res.status(500).json({ error: error.message })
@@ -58,13 +64,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
 interface OpenRun {
   id: string
-  feature_request_id: string
   status: string
   attempt: number
   cursor_agent_id: string | null
   cursor_run_id: string | null
   created_at: string
-  feature_requests: { title: string } | { title: string }[] | null
 }
 
 /** How long a run may sit `queued` with no Cursor ids before it is called dead. */
@@ -78,13 +82,13 @@ const QUEUED_GRACE_MS = 5 * 60 * 1000
 const CLAIM_WINDOW = '15 seconds'
 
 /**
- * The gate in front of every Cursor and GitHub call below. It is a conditional
- * UPDATE in the database rather than a check here because two things depend on it
- * being one indivisible step: the bound on outbound traffic (any number of browsers
- * polling any number of times still moves a run once per window — we have already
- * had Cursor answer with a GitHub 429), and the fact that `retryOrPark` may send
- * exactly one follow-up. Read the timestamp and write it back from here and two
- * overlapping calls both read a stale one and both buy a retry.
+ * The gate in front of every Cursor call below. It is a conditional UPDATE in the
+ * database rather than a check here because two things depend on it being one
+ * indivisible step: the bound on outbound traffic (any number of browsers polling
+ * any number of times still moves a run once per window — we have already had
+ * Cursor answer with a GitHub 429), and the fact that `retryOrPark` may send exactly
+ * one follow-up. Read the timestamp and write it back from here and two overlapping
+ * calls both read a stale one and both buy a retry.
  */
 async function claim(db: SupabaseClient, id: string): Promise<boolean> {
   const { data, error } = await db.rpc('claim_run_for_sync', { run_id: id, min_interval: CLAIM_WINDOW })
@@ -139,38 +143,16 @@ async function advance(db: SupabaseClient, run: OpenRun): Promise<string> {
       summary: verdict.summary,
       qa_notes: verdict.qa,
       model: verdict.model,
-      error: 'The agent reported PASS but opened no pull request, so there is nothing to merge.'
+      error: 'The agent reported PASS but opened no pull request, so there is nothing to review.'
     })
     return 'needs_attention'
   }
 
-  const title = titleOf(run)
-  const merge = await mergePullRequest(view.prUrl, title)
-
-  if (!merge.merged) {
-    // GitHub has not finished working out whether the branch merges. Not a failure —
-    // leave the run open and ask again next tick.
-    if (merge.reason === 'pending-mergeability') {
-      await db
-        .from('feature_request_runs')
-        .update({ status: 'running', branch: view.branch ?? null, pr_url: view.prUrl })
-        .eq('id', run.id)
-      return 'running'
-    }
-    await finish(db, run.id, {
-      status: 'needs_attention',
-      branch: view.branch,
-      pr_url: view.prUrl,
-      summary: verdict.summary,
-      qa_notes: verdict.qa,
-      model: verdict.model,
-      error: `QA passed but the merge did not: ${merge.reason}`
-    })
-    return 'needs_attention'
-  }
-
+  // The end of the machine's part. The verdict is the agent's own claim and nothing
+  // downstream re-checks it, so the diff is the last place a person can catch a
+  // confident mistake — which is worth more than the minutes it costs.
   await finish(db, run.id, {
-    status: 'shipped',
+    status: 'awaiting_review',
     branch: view.branch,
     pr_url: view.prUrl,
     summary: verdict.summary,
@@ -178,13 +160,7 @@ async function advance(db: SupabaseClient, run: OpenRun): Promise<string> {
     model: verdict.model
   })
 
-  // The queue is what the team looks at, so it learns the outcome too.
-  await db
-    .from('feature_requests')
-    .update({ resolution: 'shipped', resolved_at: new Date().toISOString() })
-    .eq('id', run.feature_request_id)
-
-  return 'shipped'
+  return 'awaiting_review'
 }
 
 /**
@@ -233,13 +209,8 @@ async function retryOrPark(db: SupabaseClient, run: OpenRun, view: RunView, find
   return 'retrying'
 }
 
-function titleOf(run: OpenRun): string {
-  const request = Array.isArray(run.feature_requests) ? run.feature_requests[0] : run.feature_requests
-  return request?.title ?? 'Ship accepted feature request'
-}
-
 interface FinishPatch {
-  status: 'shipped' | 'needs_attention' | 'failed' | 'cancelled'
+  status: 'awaiting_review' | 'needs_attention' | 'failed' | 'cancelled'
   branch?: string | null
   pr_url?: string | null
   summary?: string | null

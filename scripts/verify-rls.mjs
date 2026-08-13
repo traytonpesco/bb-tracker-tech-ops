@@ -1,12 +1,19 @@
-// Proves the admin gate holds against a real member JWT rather than against a
-// hidden button. Every check here is aimed at a write the UI refuses to offer a
-// member; the point is that the database refuses it too, so a hand-rolled fetch
-// from the console gets nowhere.
+// Proves the gates hold against a real token rather than against a hidden button.
+// Three of them, in widening circles:
+//
+//   1. the admin gate, attacked with a real member JWT — every check is aimed at
+//      a write the UI refuses to offer a member, and the point is that the
+//      database refuses it too, so a hand-rolled fetch from the console gets
+//      nowhere;
+//   2. the anonymous gate, attacked with nothing but the anon key, which is
+//      printed into the production bundle and is therefore public;
+//   3. the auth boundary itself — who is allowed to become a user at all.
 //
 // Sessions are minted with the admin API's magic-link generator and consumed
-// immediately. Nothing is created and no password is ever set, because
-// `enable_signup = false` is a deliberate part of the threat model and a test
-// that weakens it to run is not a test of the shipped system.
+// immediately. Nothing is created and no password is ever set: the whole point of
+// (3) is that signup is closed to everything but a Google identity at
+// @bright.blue, and a test that weakens that to run is not a test of the shipped
+// system.
 //
 // ⚠️ Running this invalidates any unopened magic link in the inbox of the accounts
 // it uses — GoTrue keeps one outstanding token per user, so minting a new one
@@ -15,6 +22,7 @@
 // Usage: SUPABASE_URL=... SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
 //          node scripts/verify-rls.mjs
 
+import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 
 const URL = process.env.SUPABASE_URL
@@ -26,10 +34,24 @@ if (!URL || !ANON || !SERVICE) {
   process.exit(2)
 }
 
-const ADMIN_EMAIL = 'will@secretlab.com'
-const MEMBER_EMAIL = 'sam@bright.blue'
+// Overridable because the fixtures are real accounts on a real project and this
+// has already gone stale once. The member must be a plain member: `agent-qa` is
+// the account that exists to be one, so borrowing a teammate's identity to run a
+// destructive-looking harness is not necessary.
+const ADMIN_EMAIL = process.env.BBCT_RLS_ADMIN_EMAIL ?? 'will@secretlab.com'
+const MEMBER_EMAIL = process.env.BBCT_RLS_MEMBER_EMAIL ?? 'agent-qa@bright.blue'
+
+// The password every allowed-domain address used to answer to, back when the
+// login form had no password field. It is asserted dead rather than merely
+// removed from the client: deleting the constant from src/lib/auth.tsx stops the
+// app offering it and does nothing whatsoever to the accounts that still accept
+// it, and those two facts are easy to confuse for each other.
+const RETIRED_SHARED_PASSWORD = 'bb-connect-shared-2026'
 
 const service = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } })
+
+/** The public's view: the key in the production bundle, and no session. */
+const stranger = () => createClient(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
 
 // A real session for a seeded user, without touching their credentials: the
 // admin API mints a magic-link token, and verifying it is exactly what clicking
@@ -168,8 +190,8 @@ async function main() {
   await check('member cannot promote SOMEONE ELSE to admin', ['error', 'silent-refusal'], () =>
     m.from('profiles').update({ is_admin: true }).eq('id', adminProfile.id).select('id'))
 
-  // can_ship spends money and puts code in main without a human reading it, so it
-  // is guarded by the same trigger as is_admin and gets the same attack.
+  // can_ship spends money on cloud agents and drives /api/agents/sync, so it is
+  // guarded by the same trigger as is_admin and gets the same attack.
   await check('member cannot grant SELF can_ship', 'error', () =>
     m.from('profiles').update({ can_ship: true }).eq('id', member.userId).select('id'))
 
@@ -314,6 +336,103 @@ async function main() {
       .update({ resolution: 'shipped', resolved_at: new Date().toISOString() })
       .eq('id', scratchFeatureRequestId)
       .select('id'))
+
+  console.log('\n--- ANONYMOUS: the anon key is public, so this is the internet ---')
+
+  // VITE_SUPABASE_ANON_KEY ships in the production bundle. Anyone who opens
+  // devtools has it, so "no policy for anon" has to mean no data, on every table,
+  // not just on the ones the app happens to read from a signed-in screen.
+  const nobody = stranger()
+
+  for (const table of [
+    'profiles',
+    'initiatives',
+    'tasks',
+    'task_notes',
+    'documents',
+    'feature_requests',
+    'feature_request_votes',
+    'feature_request_runs'
+  ]) {
+    await check(`anon reads nothing from ${table}`, ['error', 'silent-refusal'], () =>
+      nobody.from(table).select('*').limit(1))
+  }
+
+  await check('anon cannot write a feature request', 'error', () =>
+    nobody.from('feature_requests').insert({ title: 'from the internet', description: 'probe' }).select('id'))
+
+  // Postgres hands EXECUTE to PUBLIC on every new function unless a migration
+  // takes it back, and PUBLIC includes anon. can_ship() is the check in front of
+  // an endpoint that spends money.
+  await check('anon cannot call can_ship()', 'error', () => nobody.rpc('can_ship'))
+  await check('anon cannot call is_admin()', 'error', () => nobody.rpc('is_admin'))
+  await check('anon cannot call claim_run_for_sync()', 'error', () =>
+    nobody.rpc('claim_run_for_sync', { run_id: scratchRunId, min_interval: '15 seconds' }))
+
+  console.log('\n--- AUTH BOUNDARY: who is allowed to become a user ---')
+
+  // Anything that gets created despite the boundary must not be left behind: a
+  // failing test that also seeds a live account is worse than a failing test.
+  const strays = []
+  const signupProbe = (name, email) =>
+    check(name, ['error', 'threw'], async () => {
+      const { data, error } = await stranger().auth.signUp({
+        email,
+        password: `probe-${randomUUID()}`
+      })
+      if (data?.user?.id) strays.push(data.user.id)
+      return { data: data?.user ? [data.user] : null, error }
+    })
+
+  // The domain alone used to be the whole test. It is not sufficient now, and
+  // this is the check that says so: a password signup at a real company address
+  // is exactly how you would walk in as a colleague if the provider went
+  // unchecked.
+  await signupProbe('nobody can password-signup at @bright.blue', `probe-${randomUUID()}@bright.blue`)
+  await signupProbe('nobody can password-signup at a personal address', `probe-${randomUUID()}@gmail.com`)
+  await signupProbe('nobody can password-signup at a lookalike domain', `probe-${randomUUID()}@bright.blue.co`)
+
+  // The trigger is on auth.users, so it binds the admin API too. That is the
+  // property that makes it a boundary rather than a policy — and the reason
+  // scripts/create-qa-user.mjs cannot mint a second QA account any more.
+  await check('not even the service role can create a non-Google user', ['error', 'threw'], async () => {
+    const email = `probe-${randomUUID()}@bright.blue`
+    const { data, error } = await service.auth.admin.createUser({
+      email,
+      password: `probe-${randomUUID()}`,
+      email_confirm: true
+    })
+    if (data?.user?.id) strays.push(data.user.id)
+    return { data: data?.user ? [data.user] : null, error }
+  })
+
+  // Recovery follows the address, so an address that can be moved off the company
+  // domain is an account that can be handed to someone else at leisure.
+  await check('not even the service role can move an account off @bright.blue', ['error', 'threw'], () =>
+    service.auth.admin.updateUserById(member.userId, { email: `stolen-${randomUUID()}@example.com` }))
+
+  const { data: memberUser } = await service.auth.admin.getUserById(member.userId)
+  const addressHeld = memberUser?.user?.email === MEMBER_EMAIL
+  results.push({
+    name: 'the member address is unchanged after the move attempt',
+    expected: MEMBER_EMAIL,
+    got: memberUser?.user?.email ?? 'unknown',
+    detail: 'post-condition',
+    pass: addressHeld
+  })
+  console.log(`  ${addressHeld ? 'PASS' : 'FAIL'}  the member address is unchanged (${memberUser?.user?.email})`)
+
+  // Removing the constant from the client is not the same as retiring the
+  // password, and only one of those two things locks anybody out.
+  for (const email of [ADMIN_EMAIL, MEMBER_EMAIL, 'charles@bright.blue', 'mike.roach@bright.blue']) {
+    await check(`${email} no longer answers to the shared password`, 'error', () =>
+      stranger().auth.signInWithPassword({ email, password: RETIRED_SHARED_PASSWORD }))
+  }
+
+  for (const id of strays) {
+    await service.auth.admin.deleteUser(id)
+    console.log(`  cleaned up a user the boundary should not have allowed: ${id}`)
+  }
 
   // Escalation must be verified as *state*, not just as a rejected call: a
   // partially-applied write would leave a member permanently admin.

@@ -67,5 +67,6 @@ available, record the main flow.
 End with a verdict and the evidence for it. Be specific about what you clicked and
 what you saw. `PASS` means you exercised the feature and it worked. If you could not
 reach it, could not sign in, or ran out of ways to check, that is `FAIL` with the
-reason — never a pass by default. A wrong `PASS` here merges broken code straight to
-production, because nothing downstream of you is looking.
+reason — never a pass by default. Nothing downstream of you re-checks the feature:
+a wrong `PASS` sends broken code to a reviewer as verified work, and "QA said it
+worked" is exactly what stops them looking hard.

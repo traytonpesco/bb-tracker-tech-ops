@@ -1,7 +1,7 @@
 /**
  * Server-only configuration. Nothing here is prefixed VITE_, and nothing here may
  * be imported from `src/` — anything Vite can see, Vite compiles into the bundle,
- * and two of these keys can write to production.
+ * and the keys here bypass RLS, spend money and sign in as a real account.
  */
 
 export function required(name: string): string {
@@ -56,7 +56,6 @@ export const config = {
   supabaseUrl: () => projectUrl('SUPABASE_URL'),
   supabaseServiceKey: () => required('SUPABASE_SERVICE_ROLE_KEY'),
   supabaseAnonKey: () => required('SUPABASE_ANON_KEY'),
-  githubToken: () => required('GITHUB_TOKEN'),
   repoUrl: () => process.env.AGENT_REPO_URL || 'https://github.com/willy5xx/bb-connect-tracker',
   repoRef: () => process.env.AGENT_REPO_REF || 'main',
   /**

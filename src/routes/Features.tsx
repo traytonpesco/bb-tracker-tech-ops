@@ -217,10 +217,26 @@ function FeatureRequestCard({
                   className="h-7 gap-1.5 px-2 text-[11px]"
                   disabled={accept.isPending}
                   onClick={acceptAndBuild}
-                  title="Hands this to a cloud agent, which implements it, tests it in a browser, and merges to main if its own QA passes."
+                  title="Hands this to a cloud agent, which implements it, tests it in a browser, and opens a pull request for you to review and merge."
                 >
                   <Bot className="h-3.5 w-3.5" aria-hidden />
                   {accept.isPending ? 'Starting…' : row.run ? 'Build again' : 'Accept & build'}
+                </Button>
+              )}
+              {/* Nothing tells this app that a PR was merged — GitHub would have to,
+                  and there is no webhook — so the queue learns it from whoever did
+                  the merging. Shown only once a PR exists, because before that there
+                  is nothing a person could have merged. */}
+              {isAdmin && !runInFlight && row.run?.pr_url && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  disabled={resolve.isPending}
+                  onClick={() => setResolution('shipped')}
+                >
+                  Mark shipped
                 </Button>
               )}
               {isAdmin && !runInFlight && (
@@ -278,33 +294,42 @@ function PullRequestLink({ url }: { url: string }) {
 /**
  * What the agent is doing, in the queue rather than in a dashboard somewhere else.
  * Deliberately quiet while the run is healthy and loud only when it stops needing a
- * machine and starts needing a person — `needs_attention` is the one state on this
- * page that is asking for something.
+ * machine and starts needing a person. Two states do that and they are not the same
+ * ask: `needs_attention` is amber because something went wrong, `awaiting_review` is
+ * green because nothing did and there is a diff to read.
  */
 function RunPanel({ run }: { run: FeatureRequestRun }) {
   const active = isRunActive(run)
   const stuck = run.status === 'needs_attention' || run.status === 'failed'
+  const readyToMerge = run.status === 'awaiting_review'
 
   return (
     <div
       className={cn(
         'mt-3 rounded-md border px-3 py-2',
-        stuck
-          ? 'border-amber-200 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/30'
-          : 'border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/40'
+        stuck && 'border-amber-200 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/30',
+        readyToMerge &&
+          'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30',
+        !stuck &&
+          !readyToMerge &&
+          'border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/40'
       )}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
         <span
           className={cn(
             'inline-flex items-center gap-1.5 font-medium',
-            stuck ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'
+            stuck && 'text-amber-700 dark:text-amber-400',
+            readyToMerge && 'text-emerald-700 dark:text-emerald-400',
+            !stuck && !readyToMerge && 'text-slate-600 dark:text-slate-300'
           )}
         >
           {active ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
           ) : stuck ? (
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+          ) : readyToMerge ? (
+            <GitPullRequest className="h-3.5 w-3.5" aria-hidden />
           ) : (
             <Bot className="h-3.5 w-3.5" aria-hidden />
           )}
@@ -341,6 +366,8 @@ function runLabel(run: FeatureRequestRun): string {
     // here would just be a different number of steps to be wrong about.
     case 'running':
       return run.attempt > 1 ? 'Agent working — second attempt' : 'Agent working'
+    case 'awaiting_review':
+      return 'QA passed — review the PR and merge it'
     case 'needs_attention':
       return 'Needs you'
     case 'shipped':

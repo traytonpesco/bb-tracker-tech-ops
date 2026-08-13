@@ -156,17 +156,16 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-# Vite dev server (see `server.port` in vite.config.js). The default of :3000 was
-# wrong for this repo: `open: true` launches http://localhost:5173, so every magic
-# link bounced to a port with nothing behind it.
 # Production (Will's Vercel deploy). Local dev still works via additional_redirect_urls.
 site_url = "https://bb-tracker-alpha.vercel.app"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-# src/lib/auth.tsx sends `emailRedirectTo: window.location.origin`, which is the
-# bare origin with no path - hence both the bare entry and the /** entry, and both
-# host spellings, since localhost and 127.0.0.1 are different origins to GoTrue.
+# src/lib/auth.tsx sends `redirectTo: window.location.origin`, which is the bare
+# origin with no path - hence both the bare entry and the /** entry, and both host
+# spellings, since localhost and 127.0.0.1 are different origins to GoTrue. This
+# list is the only thing stopping Google's callback from handing a live session to
+# an attacker-chosen origin, so nothing wildcarded at the host level belongs here.
 additional_redirect_urls = [
   "https://bb-tracker-alpha.vercel.app",
   "https://bb-tracker-alpha.vercel.app/**",
@@ -187,11 +186,13 @@ enable_refresh_token_rotation = true
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project.
-# ON (changed 2026-08-04): reversed from the original invite-only design (plan v2
-# §4, "Who can sign up"). Any email can now self-register via OTP and, since every
-# RLS policy grants `authenticated` read of the entire company, immediately see
-# all initiatives/tasks. Accepted tradeoff for self-serve login; revisit with a
-# domain allow-list trigger on auth.users if that scope becomes a problem.
+# ON, because a first-time @bright.blue teammate must be able to arrive through
+# Google without an admin action. This flag is not the access boundary and must
+# not be mistaken for one: `enforce_verified_google_signup` (a BEFORE INSERT
+# trigger on auth.users) is, and it refuses any new user that is not a Google
+# identity at @bright.blue. That trigger fires for the admin API too, so turning
+# this off would only remove the frictionless path, not widen or narrow who can
+# actually get in.
 enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
@@ -236,13 +237,18 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Must stay TRUE. The CLI maps this single key onto GOTRUE_EXTERNAL_EMAIL_ENABLED,
-# so setting it false does not merely block new email signups — it switches the
-# email provider off entirely and locks the whole team out of magic-link login.
-# New accounts are now allowed via `[auth] enable_signup = true` (the master
-# switch) plus `shouldCreateUser: true` on the client. Do not set this one to
-# false on its own — it disables the email provider entirely, not just signups,
-# locking out existing users too.
+# Must stay TRUE, and it is not the "may people sign up by email" switch its name
+# suggests. The CLI maps this single key onto GOTRUE_EXTERNAL_EMAIL_ENABLED, so
+# setting it false switches the email provider off outright — which would take
+# the two identities that deliberately still hold passwords with it:
+# `will@secretlab.com` (break-glass, and not an @bright.blue address, so Google
+# is not available to it) and `agent-qa@bright.blue` (headless, signs in with the
+# anon key in scripts/verify-ui.mjs — no browser, so no OAuth redirect).
+#
+# Password *signup* is closed by `enforce_verified_google_signup` instead, which
+# is a database trigger and therefore cannot be bypassed by calling GoTrue
+# directly. Leaving this on costs nothing: the password grant only helps someone
+# who already knows a password to an account that already exists.
 enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
@@ -266,15 +272,13 @@ otp_length = 8
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Email is no longer part of the login flow at all (changed 2026-08-04):
-# signInWithEmail in src/lib/auth.tsx uses a shared password behind a
-# one-box email form instead of a magic link, so no message ever needs to be
-# delivered to anyone. This SMTP block — and the whole "verify a domain in
-# Resend" problem it existed to solve — is dead weight while that holds.
-# `enable_confirmations = false` above is what makes signUp() return a live
-# session with zero email step, same as it always did; nothing else changed
-# there. Revive this (uncomment, fill in a verified domain's `admin_email`,
-# `supabase config push`) only if a real magic-link/OTP flow comes back.
+# Email delivery is not on any login path. Humans arrive through Google, which
+# does its own proving; the two password identities were provisioned out of band
+# and never receive mail. So the whole "verify a domain in Resend" problem this
+# block existed to solve stays parked. Revive it (uncomment, fill in a verified
+# domain's `admin_email`, `supabase config push`) only if a flow that actually
+# sends a message comes back — a magic-link fallback, or password recovery for
+# the break-glass account.
 #
 # [auth.email.smtp]
 # enabled = true
@@ -311,6 +315,14 @@ max_frequency = "5s"
 # 4152127777 = "123456"
 
 # Configure logged in session timeouts.
+# Left off because they are a Pro-plan feature and this organization is on Free,
+# not because a session that never times out is fine. What stands in for them is
+# `jwt_expiry = 3600` above plus explicit revocation: offboarding someone means
+# revoking their Supabase sessions and disabling the user, and asking whoever
+# administers Workspace to disable the Google account. Do not simulate a timebox
+# in the client — a signOut() on a timer is a UI convention, not a session limit,
+# and a stolen refresh token never runs the client. If real limits are wanted,
+# the fix is upgrading to Pro and uncommenting these.
 # [auth.sessions]
 # Force log out after the specified duration.
 # timebox = "24h"
@@ -374,6 +386,35 @@ url = ""
 # If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
 skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
+email_optional = false
+
+# The only way a human signs in. An **External** Google OAuth app in a Google
+# Cloud project the app owner controls — deliberately not an Internal Workspace
+# app, because that would need bright.blue Workspace administration we do not
+# have. The price of External is that Google proves the user controls the
+# address and nothing more: it does not prove the address is still a live
+# bright.blue directory account. `enforce_verified_google_signup` closing the
+# door on @bright.blue is therefore not belt-and-braces, it is the whole boundary.
+#
+# `hd=bright.blue` is sent from src/lib/auth.tsx as an account-picker hint only.
+# It is a query parameter on a URL the browser controls, so it is worth exactly
+# nothing as authorization and is never treated as any.
+#
+# Scopes stay at openid/email/profile — the defaults. Nothing here reads a
+# calendar or a mailbox, and a consent screen asking for more is how a login gets
+# refused by a security-conscious user.
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+# DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+redirect_uri = ""
+url = ""
+# Only needed for the local stack's signInWithIdToken flow. This project is
+# cloud-first (AGENTS.md) and uses the redirect flow, which nonce-checks properly.
+skip_nonce_check = false
+# A Google account with no email is not a person we can authorize, and the domain
+# check below has nothing to read without one.
 email_optional = false
 
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.

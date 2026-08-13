@@ -8,7 +8,8 @@
  *      rubric lives in those agents' `description` fields in `.cursor/agents/`, so
  *      this prompt points at the decision instead of restating it.
  *   2. Constrain. The repo's own rules are the guardrail, not a paraphrase of them.
- *   3. Report in a shape a program can read, because a machine merges on the answer.
+ *   3. Report in a shape a program can read, because the answer decides whether a
+ *      pull request goes in front of a reviewer or the card goes amber.
  */
 
 export interface FeatureRequestContext {
@@ -37,7 +38,7 @@ export interface AgentVerdict {
 /**
  * Absence of a verdict is a FAIL. An agent that finished without saying its QA
  * passed has not said its QA passed, and the only safe reading of silence is the
- * one that does not merge.
+ * one that does not present the branch as finished work.
  */
 export function parseVerdict(result: string | undefined): AgentVerdict {
   if (!result) return { verdict: 'FAIL', summary: 'The agent finished without a result message.' }
@@ -48,7 +49,7 @@ export function parseVerdict(result: string | undefined): AgentVerdict {
     return {
       verdict: 'FAIL',
       summary: result.slice(-1500),
-      qa: 'No machine-readable verdict block in the result, so this was not merged.'
+      qa: 'No machine-readable verdict block in the result, so this was not put up for review.'
     }
   }
 
@@ -64,7 +65,7 @@ export function parseVerdict(result: string | undefined): AgentVerdict {
     return {
       verdict: 'FAIL',
       summary: result.slice(-1500),
-      qa: 'The verdict block was not valid JSON, so this was not merged.'
+      qa: 'The verdict block was not valid JSON, so this was not put up for review.'
     }
   }
 }
@@ -82,17 +83,18 @@ ${RESULT_OPEN}
 }
 ${RESULT_CLOSE}
 
-**PASS merges your branch to main and deploys it to production, with no human in
-between.** Say PASS only when \`browser-qa\` drove the finished feature in a real
+**PASS puts your pull request in front of a teammate as finished work, ready to
+merge.** Say PASS only when \`browser-qa\` drove the finished feature in a real
 browser and it worked. Anything else — could not verify, ran out of time, works but
 you are unsure, typecheck clean but never opened the app — is FAIL with the reason
 in \`qa\`. FAIL is a normal outcome and costs nothing but a second pass. A PASS you
-were not sure about puts a broken build in front of the whole team.`
+were not sure about spends a reviewer's afternoon discovering that, and the whole
+point of the verdict is that it is worth trusting.`
 
 export function buildLaunchPrompt(ctx: FeatureRequestContext): string {
-  return `You are shipping one feature request into bb-connect-tracker, end to end:
-implement it, verify it in a browser, and leave a pull request that is safe to merge
-without anyone reading it first.
+  return `You are taking one feature request in bb-connect-tracker from a card to a
+pull request, end to end: implement it, verify it in a browser, and leave a branch a
+reviewer can read straight through and merge without finding surprises.
 
 ## Read first
 

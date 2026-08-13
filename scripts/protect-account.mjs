@@ -1,14 +1,17 @@
-// Takes one account off the shared-password login and gives it its own password.
+// Gives one account a password nobody knows.
 //
-// Sign-in normally needs nothing but an allowed-domain address (see
-// SHARED_LOGIN_PASSWORD in src/lib/auth.tsx), which is fine for a tracker and not
-// fine for an account holding `can_ship` — that flag launches cloud agents that
-// spend money and merge to main unreviewed, so "type Will's email" must not be the
-// whole authentication story.
+// It was written to rescue individual accounts from a login that accepted one
+// shared password for every allowed-domain address. That login is gone — humans
+// authenticate to Google now — but the job survives it, because the shared
+// password did not stop working when the client stopped offering it. Every human
+// @bright.blue account has to be run through this once, so that the retired
+// password opens nothing, and after that the account's only way in is Google.
 //
-// There is no allow-list to edit and nothing to deploy. The login form discovers
-// that an account is protected by trying the shared password and being refused, so
-// protecting one is exactly this: rotate its password. Run it again to rotate.
+// Run it again to rotate. Pass a password explicitly only for the two identities
+// that genuinely sign in with one: `will@secretlab.com`, which is break-glass and
+// cannot use Google because it is not an @bright.blue address, and
+// `agent-qa@bright.blue`, which is headless. For everyone else the point is that
+// the generated password is discarded unread.
 //
 // Usage: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/protect-account.mjs <email> [password]
 
@@ -76,10 +79,10 @@ const { data: exposed } = await service
   .neq('id', user.id)
 
 if (exposed?.length) {
-  // Nothing readable says which of these still answer to the shared password —
-  // GoTrue will not verify a password for you — so this lists them all rather
-  // than claiming to know.
+  // Nothing readable says which of these still answer to the retired shared
+  // password — GoTrue will not verify a password for you — so this lists them all
+  // rather than claiming to know. scripts/verify-rls.mjs settles it by trying.
   console.log('\nOther accounts carrying is_admin or can_ship:')
   for (const row of exposed) console.log(`  ${row.email}`)
-  console.log('\nAny of these still on the shared password is a way back to the flag it carries.')
+  console.log('\nAny of these still on the retired shared password is a way back to the flag it carries.')
 }
