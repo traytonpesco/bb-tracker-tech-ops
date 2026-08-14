@@ -48,6 +48,7 @@ export interface TaskPatch {
   due_date?: string | null
   due_confirmed_at?: string | null
   initiative_id?: string
+  phase_id?: string | null
   parent_task_id?: string | null
   archived_at?: string | null
 }
@@ -251,6 +252,60 @@ export function useConfirmInitiativeDueDate() {
       return requireRows(data, error, 'confirm this date')[0]
     },
     onSettled: () => invalidateInitiatives(qc)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Initiative phases — any signed-in member may add and reorder
+// ---------------------------------------------------------------------------
+
+export function useCreatePhase() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ initiativeId, name }: { initiativeId: string; name: string }) => {
+      const { data: last, error: readError } = await supabase
+        .from('initiative_phases')
+        .select('position')
+        .eq('initiative_id', initiativeId)
+        .order('position', { ascending: false })
+        .limit(1)
+      if (readError) throw new Error(readError.message)
+
+      const position = (last?.[0]?.position ?? 0) + 1
+      const { data, error } = await supabase
+        .from('initiative_phases')
+        .insert({ initiative_id: initiativeId, name: name.trim(), position })
+        .select('id')
+      return requireRows(data, error, 'create phases')[0]
+    },
+    onSettled: (_row, _err, vars) => invalidatePhases(qc, vars.initiativeId)
+  })
+}
+
+export function useReorderPhases() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      initiativeId,
+      orderedIds
+    }: {
+      initiativeId: string
+      orderedIds: string[]
+    }) => {
+      await Promise.all(
+        orderedIds.map(async (id, index) => {
+          const { data, error } = await supabase
+            .from('initiative_phases')
+            .update({ position: index + 1 })
+            .eq('id', id)
+            .eq('initiative_id', initiativeId)
+            .select('id')
+          return requireRows(data, error, 'reorder phases')[0]
+        })
+      )
+      return orderedIds
+    },
+    onSettled: (_row, _err, vars) => invalidatePhases(qc, vars.initiativeId)
   })
 }
 
@@ -592,6 +647,10 @@ function invalidateTasks(qc: Client) {
 // invalidation covers the pickers, the `/` table and every `/i/:id` header.
 function invalidateInitiatives(qc: Client) {
   qc.invalidateQueries({ queryKey: queryKeys.initiatives })
+}
+
+function invalidatePhases(qc: Client, initiativeId: string) {
+  qc.invalidateQueries({ queryKey: [...queryKeys.phases, initiativeId] })
 }
 
 function invalidateNote(qc: Client, taskId: string | undefined) {

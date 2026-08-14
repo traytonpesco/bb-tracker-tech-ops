@@ -58,6 +58,13 @@ export interface TaskNote {
   author: PersonRef | null
 }
 
+export interface PhaseRow {
+  id: string
+  initiative_id: string
+  name: string
+  position: number
+}
+
 export interface TaskRow {
   id: string
   title: string
@@ -67,6 +74,7 @@ export interface TaskRow {
   due_confirmed_at: string | null
   archived_at: string | null
   initiative_id: string
+  phase_id: string | null
   parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
@@ -100,6 +108,7 @@ export const queryKeys = {
   notes: (taskId: string) => ['task_notes', taskId] as const,
   profiles: ['profiles'] as const,
   initiatives: ['initiatives'] as const,
+  phases: ['initiative_phases'] as const,
   documents: ['documents'] as const,
   featureRequests: ['feature_requests'] as const
 }
@@ -244,7 +253,7 @@ export function useInitiatives() {
 // `profiles(...)`.
 const TASK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, parent_task_id, owner_id, assigned_by,
+  initiative_id, phase_id, parent_task_id, owner_id, assigned_by,
   owner:profiles!tasks_owner_id_fkey(id, name, email),
   assignedBy:profiles!tasks_assigned_by_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color),
@@ -260,6 +269,7 @@ interface RawTaskRow {
   due_confirmed_at: string | null
   archived_at: string | null
   initiative_id: string
+  phase_id: string | null
   parent_task_id: string | null
   owner_id: string | null
   owner: PersonRef | null
@@ -282,6 +292,7 @@ function toTaskRow(row: RawTaskRow): TaskRow {
     due_confirmed_at: row.due_confirmed_at,
     archived_at: row.archived_at,
     initiative_id: row.initiative_id,
+    phase_id: row.phase_id,
     parent_task_id: row.parent_task_id,
     owner_id: row.owner_id,
     owner: row.owner,
@@ -344,6 +355,24 @@ export function useInitiativeTasks(initiativeId: string | undefined) {
         .is('archived_at', null)
       if (error) throw error
       return nest((data as unknown as RawTaskRow[]).map(toTaskRow))
+    }
+  })
+}
+
+/** Ordered phases for the `/i/:id` phase bar. */
+export function useInitiativePhases(initiativeId: string | undefined) {
+  return useQuery({
+    queryKey: [...queryKeys.phases, initiativeId ?? ''] as const,
+    enabled: Boolean(initiativeId),
+    queryFn: async (): Promise<PhaseRow[]> => {
+      const { data, error } = await supabase
+        .from('initiative_phases')
+        .select('id, initiative_id, name, position')
+        .eq('initiative_id', initiativeId!)
+        .order('position', { ascending: true })
+        .order('name', { ascending: true })
+      if (error) throw error
+      return data as PhaseRow[]
     }
   })
 }

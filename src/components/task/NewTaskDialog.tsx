@@ -29,6 +29,8 @@ export interface NewTaskDialogProps {
   onOpenChange: (open: boolean) => void
   /** Preselects the initiative when opened from one, e.g. an initiative board. */
   defaultInitiativeId?: string
+  /** Preselects the phase when opened from an initiative with a phase selected. */
+  defaultPhaseId?: string
   /** Preselects the owner when opened from a person lens. */
   defaultOwnerId?: string
 }
@@ -37,6 +39,7 @@ export function NewTaskDialog({
   open,
   onOpenChange,
   defaultInitiativeId,
+  defaultPhaseId,
   defaultOwnerId
 }: NewTaskDialogProps) {
   const { data: initiatives = [] } = useInitiatives()
@@ -73,6 +76,7 @@ export function NewTaskDialog({
       {
         title: title.trim(),
         initiative_id: resolvedInitiativeId,
+        ...(defaultPhaseId ? { phase_id: defaultPhaseId } : {}),
         owner_id: ownerId,
         status,
         due_date: dueDate || null,

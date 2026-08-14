@@ -213,6 +213,12 @@ async function main() {
   await check('member CAN create a task', 'allowed', () =>
     m.from('tasks').insert({ initiative_id: scratchId, title: 'member task', status: 'todo' }).select('id'))
 
+  await check('member CAN create a phase', 'allowed', () =>
+    m.from('initiative_phases').insert({ initiative_id: scratchId, name: 'RLS scratch phase', position: 2 }).select('id'))
+
+  await check('member CAN read initiative phases', 'allowed', () =>
+    m.from('initiative_phases').select('id, name, position').eq('initiative_id', scratchId))
+
   await check('member CAN add their own note', 'allowed', () =>
     m.from('task_notes').insert({ task_id: scratchTaskId, author_id: member.userId, body: 'mine' }).select('id'))
 

@@ -65,6 +65,15 @@ export function progressOf(tasks: Array<{ status: string }>): { done: number; to
   }
 }
 
+/** True when every non-archived top-level task in the phase is done. Empty phases are not complete. */
+export function phaseIsComplete(
+  phaseId: string,
+  tasks: Array<{ phase_id: string | null; status: string; parent_task_id: string | null }>
+): boolean {
+  const inPhase = tasks.filter((t) => t.parent_task_id === null && t.phase_id === phaseId)
+  return inPhase.length > 0 && inPhase.every((t) => t.status === 'done')
+}
+
 /**
  * The timeline bar's two edges (plan §11.1). A typed `start_date` / `due_date`
  * wins on its own side; a missing side falls back to the earliest / latest due

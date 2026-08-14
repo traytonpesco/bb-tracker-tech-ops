@@ -8,6 +8,10 @@ import DocChips from '@/components/documents/DocChips'
 import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { LeadPicker } from '@/components/priorities/LeadPicker'
+import {
+  InitiativeViewToggle,
+  type InitiativeView
+} from '@/components/initiative/InitiativeViewToggle'
 import { useAuth } from '@/lib/auth'
 import { useConfirmInitiativeDueDate, useDeleteInitiative } from '@/data/mutations'
 import { formatDue } from '@/data/freshness'
@@ -22,7 +26,10 @@ interface InitiativeHeaderProps {
   /** The transient owner scope (`?owner=`): scopes the table to one person. */
   scopedOwnerId: string | null
   onScope: (ownerId: string | null) => void
-  onNewTask: () => void
+  view: InitiativeView
+  onViewChange: (view: InitiativeView) => void
+  /** Hide Table/Kanban when there is nothing to render yet. */
+  showViewToggle?: boolean
   /** Called after a successful hard delete so the route can leave `/i/:id`. */
   onDeleted: () => void
   /** Mutation failures surface in the route's single banner, above the table. */
@@ -36,7 +43,9 @@ export function InitiativeHeader({
   owners,
   scopedOwnerId,
   onScope,
-  onNewTask,
+  view,
+  onViewChange,
+  showViewToggle = true,
   onDeleted,
   onError
 }: InitiativeHeaderProps) {
@@ -96,21 +105,21 @@ export function InitiativeHeader({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-9 gap-1.5 rounded-full text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950 dark:hover:text-red-300"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-full text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950 dark:hover:text-red-300"
               onClick={() => {
                 onError(null)
                 setConfirmingDelete(true)
               }}
+              aria-label={`Delete ${row.name}`}
+              title="Delete initiative"
             >
               <Trash2 className="h-4 w-4" aria-hidden />
-              Delete
             </Button>
           )}
-          <Button size="sm" className="h-9 shrink-0 gap-1.5 rounded-full" onClick={onNewTask}>
-            <Plus className="h-4 w-4" aria-hidden />
-            Task
-          </Button>
+          {showViewToggle && (
+            <InitiativeViewToggle value={view} onChange={onViewChange} />
+          )}
         </div>
       </div>
 

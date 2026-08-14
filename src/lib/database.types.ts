@@ -276,6 +276,38 @@ export type Database = {
           },
         ]
       }
+      initiative_phases: {
+        Row: {
+          created_at: string
+          id: string
+          initiative_id: string
+          name: string
+          position: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          initiative_id: string
+          name: string
+          position?: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          initiative_id?: string
+          name?: string
+          position?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "initiative_phases_initiative_id_fkey"
+            columns: ["initiative_id"]
+            isOneToOne: false
+            referencedRelation: "initiatives"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           can_ship: boolean
@@ -391,6 +423,7 @@ export type Database = {
           notes: string
           owner_id: string | null
           parent_task_id: string | null
+          phase_id: string | null
           status: string
           title: string
           updated_at: string
@@ -407,6 +440,7 @@ export type Database = {
           notes?: string
           owner_id?: string | null
           parent_task_id?: string | null
+          phase_id?: string | null
           status?: string
           title: string
           updated_at?: string
@@ -423,6 +457,7 @@ export type Database = {
           notes?: string
           owner_id?: string | null
           parent_task_id?: string | null
+          phase_id?: string | null
           status?: string
           title?: string
           updated_at?: string
@@ -461,6 +496,13 @@ export type Database = {
             columns: ["parent_task_id"]
             isOneToOne: false
             referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_phase_id_fkey"
+            columns: ["phase_id"]
+            isOneToOne: false
+            referencedRelation: "initiative_phases"
             referencedColumns: ["id"]
           },
         ]
