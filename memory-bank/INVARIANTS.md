@@ -36,7 +36,7 @@ why there are no watchers, no sharing, and no per-row visibility (§6).
 
 ## Fields that must never come back
 
-`stage`, `view`, `percentDone`, `dependencies`, `team`, `linkedPRD`,
+`stage`, `view`, `percentDone`, `dependencies`, `linkedPRD`,
 `linkedDocId`, `tags`, and `startDate` **on tasks** (§3).
 
 Two clarifications that trip people up:
@@ -47,6 +47,21 @@ Two clarifications that trip people up:
   **Tasks still get none** (§11.1).
 - A Gantt chart exists on `/` and still gets **no dependency arrows**. Real ones
   need a `task_dependencies` table, not a text column (§11.1).
+
+**`team` is revised, not restored.** The Technical Operations extension (PRD §6)
+overturns the `team` ban for one narrow case: a lens has to show work by
+organisational area *independent of the current owner*, which a derivation from
+`owner_id` cannot do. What exists is `tasks.work_area` — a controlled four-value
+column (`backend`, `visionaries`, `project_managers`, `operations`), not a
+free-form team label, which is the part of the original objection that still
+stands. Any member may change it and doing so never touches `owner_id`. The
+account-level half, `profiles.default_work_area`, is admin-managed and rides
+`enforce_profiles_is_admin_guard` alongside `is_admin` and `can_ship`. A lens is
+a filter, not a permission: no SELECT policy mentions `work_area`, and adding
+one would break the signed-in transparency the product is. Handoff *states*
+(`sent`, `accepted`, `needs_clarification`, `completed`) live on `handoffs` and
+are deliberately **not** task statuses — "waiting for UK" is exactly the fifth
+status the four-status rule exists to prevent.
 
 **No percentage is ever typed.** Progress is always derived: `done / total` over
 non-archived **top-level** tasks. Subtasks do not count toward it (§2).

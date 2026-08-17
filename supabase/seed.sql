@@ -37,10 +37,15 @@ begin;
 -- Inserted into auth.users, NOT into public.profiles: the handle_new_user
 -- trigger creates the profile rows. If profiles comes out empty after a reset,
 -- the trigger is broken, and that is worth finding out on every reset.
+--
+-- `enforce_verified_google_signup` only admits Google @bright.blue identities,
+-- and the seed role cannot disable that trigger (not the table owner). Stamping
+-- the fabricated users as Google identities is what lets them exist at all.
+-- They still sign in locally with the email identity + password `localdev`.
 -- ---------------------------------------------------------------------------
 
 insert into auth.users (
-  instance_id, id, aud, role, email, email_confirmed_at,
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
   confirmation_token, recovery_token, email_change_token_new,
   email_change_token_current, email_change
@@ -51,8 +56,9 @@ select
   'authenticated',
   'authenticated',
   u.email,
+  crypt('localdev', gen_salt('bf')),
   now(),
-  '{"provider":"email","providers":["email"]}'::jsonb,
+  '{"provider":"google","providers":["google","email"]}'::jsonb,
   jsonb_build_object('name', u.name, 'email_verified', true),
   now() - interval '90 days',
   now() - interval '90 days',
@@ -62,7 +68,8 @@ from (values
   ('00000000-0000-4000-8000-000000000002'::uuid, 'charles@bright.blue', 'Charles McCarty'),
   ('00000000-0000-4000-8000-000000000003'::uuid, 'jordan@bright.blue',  'Jordan Diaz'),
   ('00000000-0000-4000-8000-000000000004'::uuid, 'priya@bright.blue',   'Priya Raman'),
-  ('00000000-0000-4000-8000-000000000005'::uuid, 'sam@bright.blue',     'Sam Okafor')
+  ('00000000-0000-4000-8000-000000000005'::uuid, 'sam@bright.blue',     'Sam Okafor'),
+  ('00000000-0000-4000-8000-000000000006'::uuid, 'trayton@bright.blue', 'Trayton')
 ) as u (id, email, name)
 on conflict (id) do nothing;
 
@@ -84,7 +91,8 @@ where u.id in (
   '00000000-0000-4000-8000-000000000002',
   '00000000-0000-4000-8000-000000000003',
   '00000000-0000-4000-8000-000000000004',
-  '00000000-0000-4000-8000-000000000005'
+  '00000000-0000-4000-8000-000000000005',
+  '00000000-0000-4000-8000-000000000006'
 )
 on conflict (provider_id, provider) do nothing;
 
@@ -97,7 +105,39 @@ on conflict (provider_id, provider) do nothing;
 -- privilege level this operation should demand.
 alter table public.profiles disable trigger enforce_profiles_is_admin_guard;
 update public.profiles
-   set is_admin = (id = '00000000-0000-4000-8000-000000000001');
+   set is_admin = (id = '00000000-0000-4000-8000-000000000001'),
+       default_work_area = case id
+         when '00000000-0000-4000-8000-000000000001' then 'visionaries'
+         when '00000000-0000-4000-8000-000000000002' then 'backend'
+         when '00000000-0000-4000-8000-000000000003' then 'project_managers'
+         when '00000000-0000-4000-8000-000000000004' then 'operations'
+         when '00000000-0000-4000-8000-000000000005' then 'operations'
+         when '00000000-0000-4000-8000-000000000006' then 'operations'
+       end,
+       role_label = case id
+         when '00000000-0000-4000-8000-000000000001' then 'Visionary'
+         when '00000000-0000-4000-8000-000000000002' then 'Backend developer'
+         when '00000000-0000-4000-8000-000000000003' then 'Project manager'
+         when '00000000-0000-4000-8000-000000000004' then 'Operations'
+         when '00000000-0000-4000-8000-000000000005' then 'Operations'
+         when '00000000-0000-4000-8000-000000000006' then 'Technical Operations Lead'
+         else role_label
+       end,
+       role_description = case id
+         when '00000000-0000-4000-8000-000000000001' then
+           'Direction, commercial decisions, and the routing org chart.'
+         when '00000000-0000-4000-8000-000000000002' then
+           'Services, data, and the embedded side of the estate.'
+         when '00000000-0000-4000-8000-000000000003' then
+           'Sequencing, dates, and who is waiting on whom.'
+         when '00000000-0000-4000-8000-000000000004' then
+           'Machines, venues, and campaign installation.'
+         when '00000000-0000-4000-8000-000000000005' then
+           'Machines, venues, and campaign installation.'
+         when '00000000-0000-4000-8000-000000000006' then
+           'Bridge UK and US operations: urgent hardware, campaign deployment, and handing the next action to the right specialist.'
+         else role_description
+       end;
 alter table public.profiles enable trigger enforce_profiles_is_admin_guard;
 
 -- ---------------------------------------------------------------------------
@@ -126,7 +166,11 @@ insert into public.initiatives (id, name, color, position, owner_id, due_date, d
   ('10000000-0000-4000-8000-000000000006', 'Local & Small Business','#16a34a', 6,
    '00000000-0000-4000-8000-000000000002', current_date + 21, now() - interval '10 days'),
   ('10000000-0000-4000-8000-000000000007', 'Platform & Infra',      '#4b5563', 7,
-   null, null, null)
+   null, null, null),
+  ('10000000-0000-4000-8000-000000000008', 'Scaling & Machine Builds', '#0f766e', 8,
+   '00000000-0000-4000-8000-000000000006', current_date + 60, now()),
+  ('10000000-0000-4000-8000-000000000009', 'Machine Improvement & R&D', '#7c3aed', 9,
+   '00000000-0000-4000-8000-000000000006', null, now())
 on conflict (id) do update
   set name             = excluded.name,
       color            = excluded.color,
@@ -428,6 +472,82 @@ on conflict (id) do update
       due_confirmed_at = excluded.due_confirmed_at,
       created_by       = excluded.created_by,
       archived_at      = excluded.archived_at;
+
+-- Scaling & Machine Builds — the initiative that keeps the physical side of the
+-- business on the board. Operations-heavy on purpose: the Operations lens and
+-- the area-capacity signal need something to read.
+insert into public.tasks (
+  id, initiative_id, title, notes, owner_id, status, due_date, due_confirmed_at,
+  created_by, work_area
+) values
+  ('20000000-0000-4000-8000-000000000041', '10000000-0000-4000-8000-000000000008',
+   'Confirm next machine order quantity',
+   'How many units the next campaign wave needs, and when the order has to land.',
+   '00000000-0000-4000-8000-000000000006', 'doing',
+   current_date + 10, now() - interval '1 day',
+   '00000000-0000-4000-8000-000000000006', 'operations'),
+
+  ('20000000-0000-4000-8000-000000000042', '10000000-0000-4000-8000-000000000008',
+   'Bench-test incoming units',
+   'Power, network and display check on each unit before it is allocated.',
+   '00000000-0000-4000-8000-000000000004', 'todo',
+   current_date + 18, now() - interval '3 days',
+   '00000000-0000-4000-8000-000000000006', 'operations'),
+
+  ('20000000-0000-4000-8000-000000000043', '10000000-0000-4000-8000-000000000008',
+   'Spare parts shelf',
+   'PSUs, cables and one spare board per model, labelled and shelved.',
+   null, 'todo',
+   null, null,
+   '00000000-0000-4000-8000-000000000006', 'operations'),
+
+  ('20000000-0000-4000-8000-000000000044', '10000000-0000-4000-8000-000000000008',
+   'Firmware image for the next batch',
+   'Signed image and rollback notes for the units about to ship.',
+   '00000000-0000-4000-8000-000000000002', 'doing',
+   current_date + 14, now() - interval '2 days',
+   '00000000-0000-4000-8000-000000000006', 'backend'),
+
+  ('20000000-0000-4000-8000-000000000045', '10000000-0000-4000-8000-000000000008',
+   'Venue capacity forecast',
+   'Which venues are booked and how many units each can take.',
+   '00000000-0000-4000-8000-000000000003', 'todo',
+   current_date + 21, now() - interval '5 days',
+   '00000000-0000-4000-8000-000000000006', 'project_managers'),
+
+  -- Machine Improvement & R&D — the systematic side. Same people as scaling,
+  -- different question: not "how many machines" but "how do we stop the same
+  -- failure coming back".
+  ('20000000-0000-4000-8000-000000000046', '10000000-0000-4000-8000-000000000009',
+   'Fix the SmartMaster board',
+   'The board is the point of failure on three units this month. Log the failure mode and the fix.',
+   '00000000-0000-4000-8000-000000000006', 'doing',
+   current_date + 7, now() - interval '1 day',
+   '00000000-0000-4000-8000-000000000006', 'operations'),
+
+  ('20000000-0000-4000-8000-000000000047', '10000000-0000-4000-8000-000000000009',
+   'Fix the seal on the door',
+   'Two venues report condensation inside the unit. The seal is the suspect.',
+   '00000000-0000-4000-8000-000000000006', 'todo',
+   current_date + 14, now() - interval '2 days',
+   '00000000-0000-4000-8000-000000000006', 'operations'),
+
+  ('20000000-0000-4000-8000-000000000048', '10000000-0000-4000-8000-000000000009',
+   'HDMI board failure pattern',
+   'Collect every HDMI failure with unit, venue and date. The factory conversation needs a tally.',
+   '00000000-0000-4000-8000-000000000006', 'doing',
+   null, null,
+   '00000000-0000-4000-8000-000000000006', 'operations')
+on conflict (id) do update
+  set initiative_id    = excluded.initiative_id,
+      title            = excluded.title,
+      notes            = excluded.notes,
+      owner_id         = excluded.owner_id,
+      status           = excluded.status,
+      due_date         = excluded.due_date,
+      due_confirmed_at = excluded.due_confirmed_at,
+      created_by       = excluded.created_by,
+      work_area        = excluded.work_area;
 
 -- ---------------------------------------------------------------------------
 -- A note thread on the blocked task.

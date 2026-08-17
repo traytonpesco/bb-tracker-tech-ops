@@ -143,3 +143,29 @@ export function byInitiativeRankThenDueDate<
   if (rank !== 0) return rank
   return byDueDate(a, b)
 }
+
+/**
+ * Personal-queue ordering for `/who`. A row somebody has dragged carries a
+ * position and manual order wins outright; unordered rows fall back to the
+ * implicit rule — urgent first (oldest urgent leads), then due date — so a
+ * queue nobody has touched still reads in a sensible order.
+ */
+export function byQueue<
+  T extends {
+    queue_position: number | null
+    urgent: boolean
+    urgent_at: string | null
+    due_date: string | null
+    title: string
+  }
+>(a: T, b: T): number {
+  if (a.queue_position !== b.queue_position) {
+    if (a.queue_position === null) return 1
+    if (b.queue_position === null) return -1
+    return a.queue_position - b.queue_position
+  }
+  if (a.queue_position !== null) return a.title.localeCompare(b.title)
+  if (a.urgent !== b.urgent) return a.urgent ? -1 : 1
+  if (a.urgent && b.urgent) return (a.urgent_at ?? '').localeCompare(b.urgent_at ?? '')
+  return byDueDate(a, b)
+}

@@ -11,8 +11,12 @@ import { useInitiativeOverview, useRealtimeSync } from '@/data/queries'
 import Priorities from '@/routes/Priorities'
 import Initiative from '@/routes/Initiative'
 import Who from '@/routes/Who'
+import Area from '@/routes/Area'
+import Routing from '@/routes/Routing'
+import Update from '@/routes/Update'
 import Docs from '@/routes/Docs'
 import Features from '@/routes/Features'
+import { isWorkArea, workAreaPath } from '@/data/workAreas'
 import { FeatureRequestWidget } from '@/components/feedback/FeatureRequestWidget'
 
 const LANDED_KEY = 'bbct.landed.v1'
@@ -34,7 +38,7 @@ const LANDED_KEY = 'bbct.landed.v1'
  * not be hijacked.
  */
 function useLandingRedirect() {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const { data: initiatives } = useInitiativeOverview()
@@ -53,9 +57,17 @@ function useLandingRedirect() {
     }
 
     if (location.pathname !== '/') return
+    // The account's default work area is the first landing (PRD §7.1): an
+    // Operations account opens on Operations. The single-led-initiative rule
+    // still applies to accounts with no area set, so neither change surprises
+    // the people the original rule was written for.
+    if (isWorkArea(profile?.default_work_area)) {
+      navigate(workAreaPath(profile.default_work_area), { replace: true })
+      return
+    }
     const led = initiatives.filter((i) => i.lead?.id === user.id)
     if (led.length === 1) navigate(`/i/${led[0].id}`, { replace: true })
-  }, [user, initiatives, location.pathname, navigate])
+  }, [user, profile, initiatives, location.pathname, navigate])
 }
 
 export default function App() {
@@ -84,6 +96,9 @@ export default function App() {
               {/* `/who/me` aliases the signed-in user inside the route (plan
                   §11.2) — one screen, two stable spellings. */}
               <Route path="/who/:personId" element={<Who />} />
+              <Route path="/areas/:workArea" element={<Area />} />
+              <Route path="/routing" element={<Routing />} />
+              <Route path="/update" element={<Update />} />
               <Route path="/docs" element={<Docs />} />
               <Route path="/features" element={<Features />} />
               {/* `/calendar`, `/archive` and `/people` are deferred (plan §7),

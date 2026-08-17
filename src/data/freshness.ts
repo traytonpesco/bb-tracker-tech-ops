@@ -97,6 +97,59 @@ export function freshnessLabel(task: {
   return `${f === 'confirmed' ? 'confirmed' : f} ${shortAge(age)}`
 }
 
+/**
+ * A handoff's deadline as both regions see it, e.g.
+ * `Aug 18, 09:00 UK · 04:00 US`.
+ *
+ * Two clocks rather than one, because "due before the next working period" is
+ * the question a UK/US handoff is actually asking (PRD §8.2) and a single
+ * viewer-local time makes the other side do the arithmetic — which is where an
+ * overnight gap starts getting read as somebody being late.
+ *
+ * Lives here with the rest of the date reasoning rather than in
+ * `data/workAreas.ts`: `INVARIANTS.md` names this module the single place date
+ * rules are allowed to be, and a second timestamp formatter somewhere else is
+ * how the app ends up disagreeing with itself about what day it is.
+ */
+export function formatRegionTime(iso: string | null | undefined, timeZone: string): string {
+  if (!iso) return '—'
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return '—'
+  return at.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone
+  })
+}
+
+export function formatRegionDate(iso: string | null | undefined, timeZone: string): string {
+  if (!iso) return '—'
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return '—'
+  return at.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone
+  })
+}
+
+/** `2h from now`, `3d from now`, `4h ago` — the urgency of a handoff deadline. */
+export function relativeToNow(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const at = new Date(iso).getTime()
+  if (Number.isNaN(at)) return null
+  const diffMinutes = Math.round((at - Date.now()) / 60_000)
+  const magnitude = Math.abs(diffMinutes)
+  const amount =
+    magnitude < 60
+      ? `${magnitude}m`
+      : magnitude < 60 * 24
+        ? `${Math.round(magnitude / 60)}h`
+        : `${Math.round(magnitude / (60 * 24))}d`
+  if (magnitude < 2) return 'now'
+  return diffMinutes >= 0 ? `in ${amount}` : `${amount} overdue`
+}
+
 /** `Aug 12` / `Aug 12 2027` when the year differs from today's. */
 export function formatDue(due: string | null | undefined): string {
   if (!due) return '—'

@@ -24,6 +24,7 @@ import {
   type PersonRef,
   type TaskRow
 } from '@/data/queries'
+import { WORK_AREAS, workAreaPath } from '@/data/workAreas'
 import { useTaskPanel } from '@/components/task/TaskPanelProvider'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
@@ -503,6 +504,105 @@ function PeopleSection({
   )
 }
 
+/**
+ * The `WORK AREAS` section (PRD §7.1): four flat lenses over the shared data.
+ * This is a filter, not a permission — every signed-in account can open any
+ * area, and the count beside each is that area's open tasks regardless of who
+ * owns them. The account's default area only decides which one it lands on
+ * first; it never hides the other three.
+ */
+function WorkAreasSection({
+  collapsed,
+  openCounts,
+  urgentCounts
+}: {
+  collapsed: boolean
+  openCounts: Map<string, number>
+  urgentCounts: Map<string, number>
+}) {
+  if (collapsed) {
+    return (
+      <ul
+        aria-label="Work areas"
+        className="flex flex-col items-center gap-1.5 border-t border-slate-200 pt-2 dark:border-slate-800"
+      >
+        {WORK_AREAS.map((area) => (
+          <li key={area.id} className="relative">
+            <NavLink
+              to={workAreaPath(area.id)}
+              title={area.label}
+              aria-label={area.label}
+              className={({ isActive }) =>
+                cn(
+                  'flex h-7 w-7 items-center justify-center rounded-md text-[10px] font-bold uppercase tracking-wide transition',
+                  isActive
+                    ? 'bg-primary/10 text-primary ring-1 ring-primary/40'
+                    : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-200'
+                )
+              }
+            >
+              {area.short.slice(0, 2)}
+            </NavLink>
+            {(urgentCounts.get(area.id) ?? 0) > 0 && (
+              <span
+                className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500"
+                aria-label={`${urgentCounts.get(area.id)} urgent`}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  return (
+    <div className="mt-1">
+      <div className="mx-1.5 border-t border-slate-200 dark:border-slate-800" aria-hidden />
+      <h2 className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
+        Work areas
+      </h2>
+      <ul className="flex flex-col gap-px">
+        {WORK_AREAS.map((area) => {
+          const open = openCounts.get(area.id) ?? 0
+          const urgent = urgentCounts.get(area.id) ?? 0
+          return (
+            <li key={area.id} className="pl-1 pr-1.5">
+              <NavLink
+                to={workAreaPath(area.id)}
+                title={area.blurb}
+                className={({ isActive }) =>
+                  cn(
+                    'flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-[13px] transition-colors',
+                    isActive
+                      ? rowCurrent
+                      : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-slate-100'
+                  )
+                }
+              >
+                <span className="truncate">{area.label}</span>
+                {urgent > 0 && (
+                  <span
+                    className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-1.5 py-px text-[10.5px] font-semibold text-red-600 dark:bg-red-950/60 dark:text-red-400"
+                    title={`${urgent} urgent`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden />
+                    {urgent}
+                  </span>
+                )}
+                {urgent === 0 && open > 0 && (
+                  <span className="ml-auto shrink-0 tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+                    {open}
+                  </span>
+                )}
+              </NavLink>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 export function SidebarTree({ collapsed }: { collapsed: boolean }) {
   const { data: initiatives } = useInitiativeOverview()
   const { data: tasks } = useAllTasks()
@@ -523,6 +623,20 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
       counts.set(task.owner_id, (counts.get(task.owner_id) ?? 0) + 1)
     }
     return counts
+  }, [tasks])
+
+  // The work-area counts group by the task's area, not its owner — the whole
+  // point of the lens is work by organisational area independent of who holds
+  // it (PRD §6). Urgent is counted separately so it can outrank the open count.
+  const { areaOpenCounts, areaUrgentCounts } = useMemo(() => {
+    const open = new Map<string, number>()
+    const urgent = new Map<string, number>()
+    for (const task of tasks ?? []) {
+      if (task.status === 'done') continue
+      open.set(task.work_area, (open.get(task.work_area) ?? 0) + 1)
+      if (task.urgent) urgent.set(task.work_area, (urgent.get(task.work_area) ?? 0) + 1)
+    }
+    return { areaOpenCounts: open, areaUrgentCounts: urgent }
   }, [tasks])
 
   // People must still render when the workspace has no initiatives yet —
@@ -559,6 +673,7 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
             ))}
           </ul>
         )}
+        <WorkAreasSection collapsed openCounts={areaOpenCounts} urgentCounts={areaUrgentCounts} />
         <PeopleSection collapsed people={people} openCounts={openCounts} />
       </div>
     )
@@ -585,6 +700,7 @@ export function SidebarTree({ collapsed }: { collapsed: boolean }) {
           </ul>
         </>
       )}
+      <WorkAreasSection collapsed={false} openCounts={areaOpenCounts} urgentCounts={areaUrgentCounts} />
       <PeopleSection collapsed={false} people={people} openCounts={openCounts} />
     </div>
   )

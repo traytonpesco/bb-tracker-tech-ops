@@ -14,6 +14,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { byDueDate, byInitiativeRankThenDueDate, progressOf, riskCount } from './derive'
+import type { HandoffState, IssueCategory, Region, WorkArea } from './workAreas'
 
 export interface PersonRef {
   id: string
@@ -65,7 +66,28 @@ export interface PhaseRow {
   position: number
 }
 
-export interface TaskRow {
+/**
+ * The operational half of a task (PRD §8.3, §9). Every field is nullable and
+ * every one of them is off by default: an ordinary non-Operations task has to
+ * stay as simple as it was before this extension existed (PRD §12.14), so these
+ * live behind progressive disclosure in the UI and behind `urgent` in the lens.
+ */
+export interface TaskOperations {
+  urgent: boolean
+  urgent_reason: string | null
+  /** Stamped by trigger when the flag is raised, so "age" is not client-supplied. */
+  urgent_at: string | null
+  unit_id: string | null
+  location: string | null
+  model_type: string | null
+  routine_name: string | null
+  routine_document_id: string | null
+  issue_category: string | null
+  /** The physical component that failed, when this is a hardware issue. */
+  component_failure: string | null
+}
+
+export interface TaskRow extends TaskOperations {
   id: string
   title: string
   notes: string
@@ -81,6 +103,9 @@ export interface TaskRow {
   assigned_by: string | null
   assignedBy: PersonRef | null
   initiative: InitiativeRef | null
+  work_area: WorkArea
+  /** 1-based position in the owner's personal queue; null until first dragged. */
+  queue_position: number | null
   documents: DocumentRef[]
   /** Always `[]` on a subtask — depth stops at two tiers of task (plan §4). */
   subtasks: TaskRow[]
@@ -110,7 +135,10 @@ export const queryKeys = {
   initiatives: ['initiatives'] as const,
   phases: ['initiative_phases'] as const,
   documents: ['documents'] as const,
-  featureRequests: ['feature_requests'] as const
+  featureRequests: ['feature_requests'] as const,
+  handoffs: ['handoffs'] as const,
+  procedures: ['procedures'] as const,
+  workAreaRoutes: ['work_area_routes'] as const
 }
 
 // ---------------------------------------------------------------------------
@@ -251,16 +279,25 @@ export function useInitiatives() {
 // so every embed must name its constraint or PostgREST refuses the request as
 // an ambiguous relationship. Learned the hard way; do not shorten any back to
 // `profiles(...)`.
+//
+// The operational columns are plain scalars appended to the same select rather
+// than a second embed, because a physical issue is an ordinary task (PRD §8.3)
+// and every screen that renders a task can therefore ask about urgency without a
+// second request.
+const TASK_OPERATIONS_COLUMNS =
+  'work_area, urgent, urgent_reason, urgent_at, unit_id, location, model_type, routine_name, routine_document_id, issue_category, component_failure' as const
+
 const TASK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, phase_id, parent_task_id, owner_id, assigned_by,
+  initiative_id, phase_id, parent_task_id, owner_id, assigned_by, queue_position,
+  ${TASK_OPERATIONS_COLUMNS},
   owner:profiles!tasks_owner_id_fkey(id, name, email),
   assignedBy:profiles!tasks_assigned_by_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color),
   task_documents(linked_at, document:documents(id, title, format, archived_at))
 ` as const
 
-interface RawTaskRow {
+interface RawTaskRow extends TaskOperations {
   id: string
   title: string
   notes: string
@@ -276,6 +313,8 @@ interface RawTaskRow {
   assigned_by: string | null
   assignedBy: PersonRef | null
   initiative: InitiativeRef | null
+  work_area: string
+  queue_position: number | null
   task_documents: Array<{
     linked_at: string
     document: (DocumentRef & { archived_at: string | null }) | null
@@ -299,6 +338,18 @@ function toTaskRow(row: RawTaskRow): TaskRow {
     assigned_by: row.assigned_by,
     assignedBy: row.assignedBy,
     initiative: row.initiative,
+    work_area: row.work_area as WorkArea,
+    queue_position: row.queue_position,
+    urgent: row.urgent ?? false,
+    urgent_reason: row.urgent_reason,
+    urgent_at: row.urgent_at,
+    unit_id: row.unit_id,
+    location: row.location,
+    model_type: row.model_type,
+    routine_name: row.routine_name,
+    routine_document_id: row.routine_document_id,
+    issue_category: row.issue_category,
+    component_failure: row.component_failure,
     documents: (row.task_documents ?? [])
       // Attachment order is what the stacked chips render, and it is the only
       // stable order available — documents carry no per-task rank.
@@ -485,7 +536,8 @@ export interface PersonWorkTask extends TaskRow {
 // through the foreign-key column names the to-one direction unambiguously.
 const PERSON_WORK_SELECT = `
   id, title, notes, status, due_date, due_confirmed_at, archived_at,
-  initiative_id, parent_task_id, owner_id, assigned_by,
+  initiative_id, phase_id, parent_task_id, owner_id, assigned_by, queue_position,
+  ${TASK_OPERATIONS_COLUMNS},
   owner:profiles!tasks_owner_id_fkey(id, name, email),
   assignedBy:profiles!tasks_assigned_by_fkey(id, name, email),
   initiative:initiatives!tasks_initiative_id_fkey(id, name, color, position),
@@ -499,6 +551,49 @@ interface RawPersonWorkRow extends Omit<RawTaskRow, 'initiative'> {
 }
 
 /**
+ * The person lens and the work-area lens are the same shape asked of a different
+ * column, so they share one fetch. Both tiers, both flat, ordered by initiative
+ * rank then due date.
+ *
+ * Only the column and value vary, which is why this takes them as data rather
+ * than a builder callback: the embed list above is the fragile part (see the
+ * self-join note) and there must be exactly one of it.
+ */
+async function fetchWork(column: 'owner_id' | 'work_area', value: string): Promise<PersonWorkTask[]> {
+  const [{ data, error }, { data: ranks, error: rankError }] = await Promise.all([
+    supabase.from('tasks').select(PERSON_WORK_SELECT).eq(column, value).is('archived_at', null),
+    supabase
+      .from('initiatives')
+      .select('id, position, name')
+      .is('archived_at', null)
+      .order('position', { ascending: true })
+      .order('name', { ascending: true })
+  ])
+  if (error) throw error
+  if (rankError) throw rankError
+
+  const rankById = new Map((ranks ?? []).map((row) => [row.id, row.position]))
+  const displayRankById = new Map((ranks ?? []).map((row, index) => [row.id, index + 1]))
+
+  const tasks: PersonWorkTask[] = []
+  for (const raw of data as unknown as RawPersonWorkRow[]) {
+    if (!raw.initiative) continue
+    const { id, name, color, position } = raw.initiative
+    const initiativePosition = rankById.get(id) ?? position
+    tasks.push({
+      ...toTaskRow(raw as unknown as RawTaskRow),
+      initiative: { id, name, color },
+      parentTitle: raw.parent?.title ?? null,
+      initiativePosition,
+      initiativeName: name,
+      initiativeRank: displayRankById.get(id) ?? initiativePosition
+    })
+  }
+
+  return tasks.sort(byInitiativeRankThenDueDate)
+}
+
+/**
  * `/who/:personId` — everything one person owns across every initiative,
  * subtasks included: a subtask is frequently where an assignment actually
  * lands, and a lens that hid them would be wrong about what somebody is doing
@@ -509,43 +604,24 @@ export function usePersonWork(personId: string | undefined) {
   return useQuery({
     queryKey: [...queryKeys.tasks, 'person', personId ?? ''] as const,
     enabled: Boolean(personId),
-    queryFn: async (): Promise<PersonWorkTask[]> => {
-      const [{ data, error }, { data: ranks, error: rankError }] = await Promise.all([
-        supabase
-          .from('tasks')
-          .select(PERSON_WORK_SELECT)
-          .eq('owner_id', personId!)
-          .is('archived_at', null),
-        supabase
-          .from('initiatives')
-          .select('id, position, name')
-          .is('archived_at', null)
-          .order('position', { ascending: true })
-          .order('name', { ascending: true })
-      ])
-      if (error) throw error
-      if (rankError) throw rankError
+    queryFn: () => fetchWork('owner_id', personId!)
+  })
+}
 
-      const rankById = new Map((ranks ?? []).map((row) => [row.id, row.position]))
-      const displayRankById = new Map((ranks ?? []).map((row, index) => [row.id, index + 1]))
-
-      const tasks: PersonWorkTask[] = []
-      for (const raw of data as unknown as RawPersonWorkRow[]) {
-        if (!raw.initiative) continue
-        const { id, name, color, position } = raw.initiative
-        const initiativePosition = rankById.get(id) ?? position
-        tasks.push({
-          ...toTaskRow(raw as unknown as RawTaskRow),
-          initiative: { id, name, color },
-          parentTitle: raw.parent?.title ?? null,
-          initiativePosition,
-          initiativeName: name,
-          initiativeRank: displayRankById.get(id) ?? initiativePosition
-        })
-      }
-
-      return tasks.sort(byInitiativeRankThenDueDate)
-    }
+/**
+ * `/areas/:workArea` — everything one organisational area owns, independent of
+ * who currently holds it (PRD §6, §7.1). Subtasks are included for the same
+ * reason the person lens includes them.
+ *
+ * This is a lens and not a permission: the filter is a `where` clause the client
+ * chooses, every signed-in account may run it for any area, and no SELECT policy
+ * mentions `work_area` at all.
+ */
+export function useWorkAreaWork(workArea: WorkArea | undefined) {
+  return useQuery({
+    queryKey: [...queryKeys.tasks, 'area', workArea ?? ''] as const,
+    enabled: Boolean(workArea),
+    queryFn: () => fetchWork('work_area', workArea!)
   })
 }
 
@@ -583,16 +659,30 @@ export function useTaskNotes(taskId: string | null | undefined) {
 // People and documents
 // ---------------------------------------------------------------------------
 
+/**
+ * A teammate plus the two account facts screens have to render: whether they are
+ * an admin, and which area they sit in. Widens `PersonRef` rather than adding a
+ * second profiles query — every caller that only wanted a name still gets one.
+ */
+export interface TeamMember extends PersonRef {
+  is_admin: boolean
+  default_work_area: WorkArea | null
+  /** Recorded company role. Empty until a Visionary writes it. */
+  role_label: string
+  /** What that role is supposed to be doing. */
+  role_description: string
+}
+
 export function useProfiles() {
   return useQuery({
     queryKey: queryKeys.profiles,
-    queryFn: async (): Promise<PersonRef[]> => {
+    queryFn: async (): Promise<TeamMember[]> => {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, email')
+        .select('id, name, email, is_admin, default_work_area, role_label, role_description')
         .order('name')
       if (error) throw error
-      return data as PersonRef[]
+      return data as TeamMember[]
     },
     // New signups mirror into profiles via handle_new_user; keep this list
     // fresh so People updates for everyone already in the app (realtime
@@ -615,6 +705,167 @@ export function useDocuments() {
       return data as DocumentRecord[]
     }
   })
+}
+
+// ---------------------------------------------------------------------------
+// Work areas: handoffs, procedures and the routing org chart
+//
+// All three deliberately embed nothing. Every reference they hold is to a
+// profile, a task or a document — three lists this app already keeps warm for
+// the sidebar, the person lens and the document viewer — so joining them in the
+// component costs one `Map` lookup and buys back the whole class of bug the
+// embed notes at the top of this file are about. Rule 1 ("one request per
+// screen") is about a screen not mixing stale and fresh fields, and these rows
+// resolve against caches that Realtime invalidates on the same event.
+// ---------------------------------------------------------------------------
+
+export interface HandoffRow {
+  id: string
+  task_id: string
+  from_profile_id: string
+  to_profile_id: string | null
+  from_work_area: WorkArea
+  to_work_area: WorkArea
+  from_region: Region
+  to_region: Region
+  state: HandoffState
+  context: string
+  requested_action: string
+  open_questions: string
+  links: string
+  procedure_id: string | null
+  route_id: string | null
+  route_reason: string
+  issue_category: IssueCategory | null
+  due_at: string | null
+  apply_owner: boolean
+  apply_work_area: boolean
+  response_note: string
+  created_at: string
+  responded_at: string | null
+  completed_at: string | null
+}
+
+const HANDOFF_COLUMNS =
+  'id, task_id, from_profile_id, to_profile_id, from_work_area, to_work_area, from_region, to_region, state, context, requested_action, open_questions, links, procedure_id, route_id, route_reason, issue_category, due_at, apply_owner, apply_work_area, response_note, created_at, responded_at, completed_at' as const
+
+/**
+ * Every handoff, newest first. Not scoped to the signed-in account or to one
+ * area: a handoff between two other people is exactly the kind of thing the rest
+ * of the team is supposed to be able to see (INVARIANTS "everyone signed in sees
+ * everything"), and the lens filters what it shows.
+ */
+export function useHandoffs() {
+  return useQuery({
+    queryKey: queryKeys.handoffs,
+    queryFn: async (): Promise<HandoffRow[]> => {
+      const { data, error } = await supabase
+        .from('handoffs')
+        .select(HANDOFF_COLUMNS)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return data as unknown as HandoffRow[]
+    }
+  })
+}
+
+export interface ProcedureRow {
+  id: string
+  work_area: WorkArea
+  name: string
+  purpose: string
+  owner_id: string | null
+  document_id: string | null
+  last_reviewed_at: string | null
+  position: number
+}
+
+export function useProcedures() {
+  return useQuery({
+    queryKey: queryKeys.procedures,
+    queryFn: async (): Promise<ProcedureRow[]> => {
+      const { data, error } = await supabase
+        .from('procedures')
+        .select('id, work_area, name, purpose, owner_id, document_id, last_reviewed_at, position')
+        .order('position', { ascending: true })
+        .order('name', { ascending: true })
+      if (error) throw error
+      return data as unknown as ProcedureRow[]
+    }
+  })
+}
+
+export interface WorkAreaRouteRow {
+  id: string
+  issue_category: IssueCategory
+  role_label: string
+  work_area: WorkArea
+  primary_owner_id: string | null
+  backup_owner_id: string | null
+  active: boolean
+  position: number
+  notes: string
+}
+
+/**
+ * The org chart, in the order the proposal walks it: `position` ascending, ties
+ * broken by `role_label`. `position` carries no unique constraint, for the same
+ * reason `initiatives.position` does not.
+ */
+export function useWorkAreaRoutes() {
+  return useQuery({
+    queryKey: queryKeys.workAreaRoutes,
+    queryFn: async (): Promise<WorkAreaRouteRow[]> => {
+      const { data, error } = await supabase
+        .from('work_area_routes')
+        .select(
+          'id, issue_category, role_label, work_area, primary_owner_id, backup_owner_id, active, position, notes'
+        )
+        .order('position', { ascending: true })
+        .order('role_label', { ascending: true })
+      if (error) throw error
+      return data as unknown as WorkAreaRouteRow[]
+    },
+    staleTime: 60 * 1000
+  })
+}
+
+/**
+ * Which route an issue category proposes, and why (PRD §8.4, §12.9/§12.10).
+ *
+ * The first active route for the category wins, and the fallback is the `other`
+ * route — so an unresolved issue always has a destination rather than a blank
+ * picker. Returns the reason as text because the sender is shown it and may
+ * correct the whole proposal before sending: the org chart proposes, the human
+ * decides.
+ */
+export interface RouteProposal {
+  route: WorkAreaRouteRow
+  ownerId: string | null
+  usedBackup: boolean
+  reason: string
+}
+
+export function proposeRoute(
+  routes: WorkAreaRouteRow[],
+  category: IssueCategory | null
+): RouteProposal | null {
+  const active = routes.filter((r) => r.active)
+  const match = category ? active.find((r) => r.issue_category === category) : null
+  const route = match ?? active.find((r) => r.issue_category === 'other') ?? null
+  if (!route) return null
+
+  const usedBackup = route.primary_owner_id === null && route.backup_owner_id !== null
+  const ownerId = route.primary_owner_id ?? route.backup_owner_id
+  const why = match
+    ? `Category routes to ${route.role_label}.`
+    : `No route matches this category, so it falls back to ${route.role_label}.`
+  const who = usedBackup
+    ? ' The primary owner is unset, so the backup is proposed.'
+    : ownerId === null
+      ? ' Nobody is on this route yet — pick a person before sending.'
+      : ''
+  return { route, ownerId, usedBackup, reason: `${why}${who}` }
 }
 
 // ---------------------------------------------------------------------------
@@ -861,6 +1112,20 @@ function invalidateFor(qc: QueryClient, table: string, payload: { new?: unknown;
     case 'feature_request_votes':
     case 'feature_request_runs':
       qc.invalidateQueries({ queryKey: queryKeys.featureRequests })
+      break
+    // Accepting a handoff writes the task too, but the two writes are separate
+    // rows and only one event is guaranteed to arrive first — so a handoff change
+    // pulls the tasks back as well, and the lens cannot show an accepted handoff
+    // beside the owner it replaced.
+    case 'handoffs':
+      qc.invalidateQueries({ queryKey: queryKeys.handoffs })
+      qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      break
+    case 'procedures':
+      qc.invalidateQueries({ queryKey: queryKeys.procedures })
+      break
+    case 'work_area_routes':
+      qc.invalidateQueries({ queryKey: queryKeys.workAreaRoutes })
       break
   }
 }

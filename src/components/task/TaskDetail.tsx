@@ -29,6 +29,7 @@ import {
   InitiativeSelect,
   OwnerSelect,
   StatusPicker,
+  WorkAreaSelect,
   controlClass,
   errorMessage,
   fieldLabelClass,
@@ -36,6 +37,8 @@ import {
 } from './fields'
 import { Subtasks } from './Subtasks'
 import { TaskNotes } from './TaskNotes'
+import { TaskOperations } from './TaskOperations'
+import { TaskHandoffs } from './TaskHandoffs'
 import { useTaskPanel } from './TaskPanelProvider'
 import './panel.css'
 
@@ -391,12 +394,21 @@ function TaskDetailPanel({ taskId, onClose }: { taskId: string; onClose: () => v
               />
             </label>
           )}
+          <label className="flex flex-col gap-1.5">
+            <span className={fieldLabelClass}>Work area</span>
+            <WorkAreaSelect value={task.work_area} onChange={(next) => save({ work_area: next })} />
+          </label>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <span className={fieldLabelClass}>Status</span>
           <StatusPicker value={task.status} onChange={(next) => save({ status: next })} />
         </div>
+
+        {/* The operational half (PRD §8.3, §9). Progressive disclosure keeps an
+            ordinary non-Operations task as simple as it was before — these
+            fields stay collapsed until the work is physical or urgent. */}
+        <TaskOperations task={task} onSave={save} onError={setError} />
 
         <section className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3.5 dark:border-slate-800">
           <div className="flex items-center justify-between">
@@ -487,6 +499,13 @@ function TaskDetailPanel({ taskId, onClose }: { taskId: string; onClose: () => v
 
         <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
           <TaskDocuments taskId={task.id} />
+        </div>
+
+        {/* Handoffs sit between documents and notes: they are how this task
+            crosses a person, area or region (PRD §8.2), and the thread below is
+            where the conversation about that continues. */}
+        <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+          <TaskHandoffs task={task} people={people} onError={setError} />
         </div>
 
         <div className="border-t border-slate-200 pt-4 dark:border-slate-800">

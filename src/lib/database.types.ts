@@ -308,32 +308,272 @@ export type Database = {
           },
         ]
       }
+      procedures: {
+        Row: {
+          created_at: string
+          document_id: string | null
+          id: string
+          last_reviewed_at: string | null
+          name: string
+          owner_id: string | null
+          position: number
+          purpose: string
+          updated_at: string
+          work_area: string
+        }
+        Insert: {
+          created_at?: string
+          document_id?: string | null
+          id?: string
+          last_reviewed_at?: string | null
+          name: string
+          owner_id?: string | null
+          position?: number
+          purpose?: string
+          updated_at?: string
+          work_area: string
+        }
+        Update: {
+          created_at?: string
+          document_id?: string | null
+          id?: string
+          last_reviewed_at?: string | null
+          name?: string
+          owner_id?: string | null
+          position?: number
+          purpose?: string
+          updated_at?: string
+          work_area?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "procedures_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "procedures_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           can_ship: boolean
           created_at: string
+          default_work_area: string | null
           email: string
           id: string
           is_admin: boolean
           name: string
+          role_description: string
+          role_label: string
         }
         Insert: {
           can_ship?: boolean
           created_at?: string
+          default_work_area?: string | null
           email: string
           id: string
           is_admin?: boolean
           name?: string
+          role_description?: string
+          role_label?: string
         }
         Update: {
           can_ship?: boolean
           created_at?: string
+          default_work_area?: string | null
           email?: string
           id?: string
           is_admin?: boolean
           name?: string
+          role_description?: string
+          role_label?: string
         }
         Relationships: []
+      }
+      handoffs: {
+        Row: {
+          apply_owner: boolean
+          apply_work_area: boolean
+          completed_at: string | null
+          context: string
+          created_at: string
+          due_at: string | null
+          from_profile_id: string
+          from_region: string
+          from_work_area: string
+          id: string
+          issue_category: string | null
+          links: string
+          open_questions: string
+          procedure_id: string | null
+          requested_action: string
+          responded_at: string | null
+          response_note: string
+          route_id: string | null
+          route_reason: string
+          state: string
+          task_id: string
+          to_profile_id: string | null
+          to_region: string
+          to_work_area: string
+          updated_at: string
+        }
+        Insert: {
+          apply_owner?: boolean
+          apply_work_area?: boolean
+          completed_at?: string | null
+          context?: string
+          created_at?: string
+          due_at?: string | null
+          from_profile_id: string
+          from_region?: string
+          from_work_area: string
+          id?: string
+          issue_category?: string | null
+          links?: string
+          open_questions?: string
+          procedure_id?: string | null
+          requested_action?: string
+          responded_at?: string | null
+          response_note?: string
+          route_id?: string | null
+          route_reason?: string
+          state?: string
+          task_id: string
+          to_profile_id?: string | null
+          to_region?: string
+          to_work_area: string
+          updated_at?: string
+        }
+        Update: {
+          apply_owner?: boolean
+          apply_work_area?: boolean
+          completed_at?: string | null
+          context?: string
+          created_at?: string
+          due_at?: string | null
+          from_profile_id?: string
+          from_region?: string
+          from_work_area?: string
+          id?: string
+          issue_category?: string | null
+          links?: string
+          open_questions?: string
+          procedure_id?: string | null
+          requested_action?: string
+          responded_at?: string | null
+          response_note?: string
+          route_id?: string | null
+          route_reason?: string
+          state?: string
+          task_id?: string
+          to_profile_id?: string | null
+          to_region?: string
+          to_work_area?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "handoffs_from_profile_id_fkey"
+            columns: ["from_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "handoffs_procedure_id_fkey"
+            columns: ["procedure_id"]
+            isOneToOne: false
+            referencedRelation: "procedures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "handoffs_route_id_fkey"
+            columns: ["route_id"]
+            isOneToOne: false
+            referencedRelation: "work_area_routes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "handoffs_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "handoffs_to_profile_id_fkey"
+            columns: ["to_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_area_routes: {
+        Row: {
+          active: boolean
+          backup_owner_id: string | null
+          created_at: string
+          id: string
+          issue_category: string
+          notes: string
+          position: number
+          primary_owner_id: string | null
+          role_label: string
+          updated_at: string
+          work_area: string
+        }
+        Insert: {
+          active?: boolean
+          backup_owner_id?: string | null
+          created_at?: string
+          id?: string
+          issue_category: string
+          notes?: string
+          position?: number
+          primary_owner_id?: string | null
+          role_label: string
+          updated_at?: string
+          work_area?: string
+        }
+        Update: {
+          active?: boolean
+          backup_owner_id?: string | null
+          created_at?: string
+          id?: string
+          issue_category?: string
+          notes?: string
+          position?: number
+          primary_owner_id?: string | null
+          role_label?: string
+          updated_at?: string
+          work_area?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_area_routes_backup_owner_id_fkey"
+            columns: ["backup_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_area_routes_primary_owner_id_fkey"
+            columns: ["primary_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       task_documents: {
         Row: {
@@ -414,55 +654,98 @@ export type Database = {
         Row: {
           archived_at: string | null
           assigned_by: string | null
+          component_failure: string | null
           created_at: string
           created_by: string | null
           due_confirmed_at: string | null
           due_date: string | null
           id: string
           initiative_id: string
+          issue_category: string | null
+          location: string | null
+          model_type: string | null
           notes: string
           owner_id: string | null
           parent_task_id: string | null
           phase_id: string | null
+          queue_position: number | null
+          routine_document_id: string | null
+          routine_name: string | null
           status: string
           title: string
+          unit_id: string | null
           updated_at: string
+          urgent: boolean
+          urgent_at: string | null
+          urgent_reason: string | null
+          work_area: string
         }
         Insert: {
           archived_at?: string | null
           assigned_by?: string | null
+          component_failure?: string | null
           created_at?: string
           created_by?: string | null
           due_confirmed_at?: string | null
           due_date?: string | null
           id?: string
           initiative_id: string
+          issue_category?: string | null
+          location?: string | null
+          model_type?: string | null
           notes?: string
           owner_id?: string | null
           parent_task_id?: string | null
           phase_id?: string | null
+          queue_position?: number | null
+          routine_document_id?: string | null
+          routine_name?: string | null
           status?: string
           title: string
+          unit_id?: string | null
           updated_at?: string
+          urgent?: boolean
+          urgent_at?: string | null
+          urgent_reason?: string | null
+          work_area?: string | null
         }
         Update: {
           archived_at?: string | null
           assigned_by?: string | null
+          component_failure?: string | null
           created_at?: string
           created_by?: string | null
           due_confirmed_at?: string | null
           due_date?: string | null
           id?: string
           initiative_id?: string
+          issue_category?: string | null
+          location?: string | null
+          model_type?: string | null
           notes?: string
           owner_id?: string | null
           parent_task_id?: string | null
           phase_id?: string | null
+          queue_position?: number | null
+          routine_document_id?: string | null
+          routine_name?: string | null
           status?: string
           title?: string
+          unit_id?: string | null
           updated_at?: string
+          urgent?: boolean
+          urgent_at?: string | null
+          urgent_reason?: string | null
+          work_area?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "tasks_routine_document_id_fkey"
+            columns: ["routine_document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tasks_assigned_by_fkey"
             columns: ["assigned_by"]
@@ -514,6 +797,7 @@ export type Database = {
     Functions: {
       can_ship: { Args: never; Returns: boolean }
       is_admin: { Args: never; Returns: boolean }
+      is_visionary: { Args: never; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

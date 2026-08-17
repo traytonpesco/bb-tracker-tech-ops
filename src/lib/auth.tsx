@@ -20,6 +20,13 @@ export interface Profile {
   name: string
   is_admin: boolean
   can_ship: boolean
+  /**
+   * Which work area this account enters first and creates into (PRD §6). An
+   * admin-managed permission, not a preference — `enforce_profiles_is_admin_guard`
+   * refuses a member's attempt to set their own. Null until somebody says, and
+   * the app shows that as unknown rather than guessing.
+   */
+  default_work_area: string | null
   created_at: string
 }
 

@@ -17,7 +17,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
-import { queryKeys } from './queries'
+import { queryKeys, type HandoffRow } from './queries'
+import type { HandoffState, IssueCategory, Region, WorkArea } from './workAreas'
 
 export class PermissionError extends Error {
   constructor(action: string) {
@@ -51,6 +52,25 @@ export interface TaskPatch {
   phase_id?: string | null
   parent_task_id?: string | null
   archived_at?: string | null
+  /**
+   * Any member may move a task between areas, and doing so does not touch
+   * `owner_id` (PRD §8.1, §15.3). Only an accepted handoff changes both.
+   */
+  work_area?: WorkArea
+  /**
+   * `urgent` and `urgent_reason` travel together or the database refuses the
+   * write: `tasks_urgent_needs_reason` requires a non-empty reason whenever the
+   * flag is set (PRD §8.3). Clearing the flag is a plain `urgent: false`.
+   */
+  urgent?: boolean
+  urgent_reason?: string | null
+  unit_id?: string | null
+  location?: string | null
+  model_type?: string | null
+  routine_name?: string | null
+  routine_document_id?: string | null
+  issue_category?: IssueCategory | null
+  component_failure?: string | null
 }
 
 export function useUpdateTask() {
@@ -63,6 +83,32 @@ export function useUpdateTask() {
         .eq('id', id)
         .select('id')
       return requireRows(data, error, 'change this task')[0]
+    },
+    onSettled: () => invalidateTasks(qc)
+  })
+}
+
+/**
+ * Drag-ordering a person's queue on `/who`. The caller passes every open id in
+ * its new visible order and each row gets a clean 1..n — one snapshot, so the
+ * order has a single source of truth and never drifts into fractional gaps.
+ * A member write like any other task edit: ordering a teammate's queue is the
+ * same conversation as reassigning the task, and neither waits on an admin.
+ */
+export function useReorderQueue() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (orderedIds: string[]) => {
+      await Promise.all(
+        orderedIds.map(async (id, index) => {
+          const { data, error } = await supabase
+            .from('tasks')
+            .update({ queue_position: index + 1 })
+            .eq('id', id)
+            .select('id')
+          requireRows(data, error, 'reorder the queue')
+        })
+      )
     },
     onSettled: () => invalidateTasks(qc)
   })
@@ -520,6 +566,438 @@ export function useVoteFeatureRequest() {
 }
 
 // ---------------------------------------------------------------------------
+// Handoffs (PRD §8.2)
+//
+// Three writes, three different permissions, all of them in the database:
+//
+//   create   — `from_profile_id` must be the session. Forging a handoff *from*
+//              somebody else raises 42501, exactly like forging a note's author.
+//   respond  — only the two named parties may move the state. Anyone else
+//              accepting on your behalf is the failure the policy prevents, and
+//              it comes back as `200 []` rather than an error, so `requireRows`
+//              is the only thing that makes it visible.
+//   withdraw — the sender, or an admin.
+// ---------------------------------------------------------------------------
+
+export interface HandoffDraft {
+  task_id: string
+  to_profile_id: string | null
+  from_work_area: WorkArea
+  to_work_area: WorkArea
+  from_region: Region
+  to_region: Region
+  context: string
+  requested_action: string
+  open_questions: string
+  links: string
+  procedure_id: string | null
+  route_id: string | null
+  route_reason: string
+  issue_category: IssueCategory | null
+  due_at: string | null
+  apply_owner: boolean
+  apply_work_area: boolean
+}
+
+export function useCreateHandoff() {
+  const qc = useQueryClient()
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: async (draft: HandoffDraft) => {
+      if (!user) throw new PermissionError('send handoffs')
+      const { data, error } = await supabase
+        .from('handoffs')
+        .insert({ ...draft, from_profile_id: user.id, state: 'sent' })
+        .select('id')
+      return requireRows(data, error, 'send handoffs')[0]
+    },
+    onSettled: () => invalidateHandoffs(qc)
+  })
+}
+
+/**
+ * Accept, ask for clarification, or close.
+ *
+ * Acceptance is two writes and the order is the whole point: the task moves
+ * first, and only a task write that came back with a row is followed by marking
+ * the handoff accepted. Done the other way round, a refused ownership change
+ * would leave an `accepted` handoff whose transfer never happened — the receiving
+ * side would believe it holds work it does not.
+ */
+export function useRespondToHandoff() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      handoff,
+      state,
+      note
+    }: {
+      handoff: HandoffRow
+      state: Exclude<HandoffState, 'sent'>
+      note?: string
+    }) => {
+      if (state === 'accepted') {
+        const patch: TaskPatch = {
+          ...(handoff.apply_owner && handoff.to_profile_id
+            ? { owner_id: handoff.to_profile_id }
+            : {}),
+          ...(handoff.apply_work_area ? { work_area: handoff.to_work_area } : {})
+        }
+        if (Object.keys(patch).length > 0) {
+          const { data: taskRows, error: taskError } = await supabase
+            .from('tasks')
+            .update(patch)
+            .eq('id', handoff.task_id)
+            .select('id')
+          requireRows(taskRows, taskError, 'transfer this task')
+        }
+      }
+
+      const now = new Date().toISOString()
+      const { data, error } = await supabase
+        .from('handoffs')
+        .update({
+          state,
+          response_note: note?.trim() ?? '',
+          responded_at: now,
+          ...(state === 'completed' ? { completed_at: now } : {})
+        })
+        .eq('id', handoff.id)
+        .select('id')
+      return requireRows(data, error, 'respond to this handoff')[0]
+    },
+    onSettled: () => {
+      invalidateHandoffs(qc)
+      invalidateTasks(qc)
+    }
+  })
+}
+
+export function useWithdrawHandoff() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.from('handoffs').delete().eq('id', id).select('id')
+      return requireRows(data, error, 'withdraw this handoff')[0]
+    },
+    onSettled: () => invalidateHandoffs(qc)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Procedures (PRD §8.6) — any member, like initiative phases
+//
+// A procedure library only an admin can correct is a stale library, and the
+// document it points at is already member-writable. Nothing here versions
+// anything; formal version management is explicitly deferred.
+// ---------------------------------------------------------------------------
+
+export interface ProcedureDraft {
+  id?: string
+  work_area: WorkArea
+  name: string
+  purpose: string
+  owner_id: string | null
+  document_id: string | null
+  last_reviewed_at: string | null
+}
+
+export function useSaveProcedure() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, ...fields }: ProcedureDraft) => {
+      const row = { ...fields, name: fields.name.trim() }
+      const { data, error } = id
+        ? await supabase.from('procedures').update(row).eq('id', id).select('id')
+        : await supabase.from('procedures').insert(row).select('id')
+      return requireRows(data, error, 'save procedures')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.procedures })
+  })
+}
+
+export function useDeleteProcedure() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.from('procedures').delete().eq('id', id).select('id')
+      return requireRows(data, error, 'delete procedures')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.procedures })
+  })
+}
+
+// ---------------------------------------------------------------------------
+// The routing org chart (PRD §8.4) — Visionaries and admins
+//
+// This one really is a permission and not a lens: the route decides who gets
+// interrupted when a routine does not clear a fault. Hiding the form from a
+// member is a courtesy; `work_area_routes_update_visionary` is the rule, and a
+// member's attempt lands as `200 []`.
+// ---------------------------------------------------------------------------
+
+export interface WorkAreaRouteDraft {
+  id?: string
+  issue_category: IssueCategory
+  role_label: string
+  work_area: WorkArea
+  primary_owner_id: string | null
+  backup_owner_id: string | null
+  active: boolean
+  position: number
+  notes: string
+}
+
+export function useSaveWorkAreaRoute() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, ...fields }: WorkAreaRouteDraft) => {
+      const row = { ...fields, role_label: fields.role_label.trim() }
+      const { data, error } = id
+        ? await supabase.from('work_area_routes').update(row).eq('id', id).select('id')
+        : await supabase.from('work_area_routes').insert(row).select('id')
+      return requireRows(data, error, 'change the routing chart')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.workAreaRoutes })
+  })
+}
+
+export function useDeleteWorkAreaRoute() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase
+        .from('work_area_routes')
+        .delete()
+        .eq('id', id)
+        .select('id')
+      return requireRows(data, error, 'remove a route')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.workAreaRoutes })
+  })
+}
+
+/**
+ * An account's default work area — admin-only in the database.
+ *
+ * `authenticated` holds a column-level UPDATE grant on it (so an admin can do
+ * this from the app at all) and `profiles_update_self` lets anyone write their
+ * own row, so the only thing standing between a member and their own area
+ * assignment is `enforce_profiles_is_admin_guard`. That refusal is a real 42501
+ * rather than a silent zero-row write, which is why the guard is a trigger:
+ * RLS is row-scoped and cannot protect one column.
+ */
+export function useSetDefaultWorkArea() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ profileId, workArea }: { profileId: string; workArea: WorkArea | null }) => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ default_work_area: workArea })
+        .eq('id', profileId)
+        .select('id')
+      return requireRows(data, error, "change somebody's default work area")[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.profiles })
+  })
+}
+
+/**
+ * The recorded role on the org chart — Visionaries and admins.
+ *
+ * Same column-grant trap as `default_work_area`: anyone can reach their own
+ * row, so `enforce_profiles_is_admin_guard` is the permission, and a member's
+ * attempt is a real 42501.
+ */
+export function useSetOrgRole() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      profileId,
+      role_label,
+      role_description,
+      default_work_area
+    }: {
+      profileId: string
+      role_label: string | null
+      role_description: string | null
+      default_work_area: string | null
+    }) => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({
+          role_label: role_label?.trim() || undefined,
+          role_description: role_description?.trim() || undefined,
+          default_work_area: default_work_area ?? undefined
+        })
+        .eq('id', profileId)
+        .select('id')
+      return requireRows(data, error, 'change a recorded role')[0]
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.profiles })
+  })
+}
+
+// ---------------------------------------------------------------------------
+// The campaign template (PRD §8.5)
+//
+// Existing tiers only: phases for the sequence, top-level tasks inside them,
+// subtasks for the specific actions. It writes nothing a person could not have
+// typed, which is what keeps it a template rather than a ninth kind of record.
+// ---------------------------------------------------------------------------
+
+export interface CampaignTemplateStep {
+  phase: string
+  tasks: Array<{ title: string; work_area: WorkArea; subtasks?: string[] }>
+}
+
+/**
+ * The eight steps §8.5 lists, in order, each with the area that owns the next
+ * action. Exported so the dialog can show exactly what it is about to create —
+ * a template that writes twenty rows you have not seen is a template nobody
+ * runs twice.
+ */
+export const CAMPAIGN_TEMPLATE: CampaignTemplateStep[] = [
+  {
+    phase: 'Campaign brief',
+    tasks: [
+      {
+        title: 'Confirm campaign, venue, dates and lead',
+        work_area: 'project_managers',
+        subtasks: ['Venue and dates confirmed', 'Campaign lead named']
+      },
+      { title: 'Machine/unit need for this campaign', work_area: 'operations' }
+    ]
+  },
+  {
+    phase: 'Planogram and Design',
+    tasks: [
+      {
+        title: 'Planogram brief',
+        work_area: 'operations',
+        subtasks: [
+          'Dimensions and placement constraints',
+          'Assets, formats and sizes needed',
+          'Owner for Design and technical questions'
+        ]
+      },
+      {
+        title: 'Design asset request and open questions',
+        work_area: 'project_managers',
+        subtasks: ['Send the request', 'Answer Design’s questions']
+      }
+    ]
+  },
+  {
+    phase: 'Machine preparation',
+    tasks: [
+      {
+        title: 'Machine allocation or preparation',
+        work_area: 'operations',
+        subtasks: ['Unit allocated', 'Unit prepared to travel']
+      },
+      { title: 'Technical checks', work_area: 'operations' }
+    ]
+  },
+  {
+    phase: 'Venue and installation',
+    tasks: [
+      { title: 'Venue and logistics readiness', work_area: 'operations' },
+      { title: 'Installation', work_area: 'operations' },
+      { title: 'Handover', work_area: 'project_managers' }
+    ]
+  }
+]
+
+/**
+ * Creates the template inside one initiative.
+ *
+ * Phases are created first and in sequence, because `position` is read-then-write
+ * (see `useCreatePhase`) and firing four of those at once produces four phases
+ * all claiming the same slot. Tasks within a phase go out together — they carry
+ * no ordering of their own.
+ *
+ * A subtask insert sends `parent_task_id` and **must not** send `initiative_id`
+ * or `phase_id`: `enforce_task_depth()` overwrites both from the parent.
+ */
+export function useCreateCampaignFromTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      initiativeId,
+      ownerId
+    }: {
+      initiativeId: string
+      /** Optional: every created task lands on one person so nothing is orphaned. */
+      ownerId?: string | null
+    }) => {
+      const { data: last, error: readError } = await supabase
+        .from('initiative_phases')
+        .select('position')
+        .eq('initiative_id', initiativeId)
+        .order('position', { ascending: false })
+        .limit(1)
+      if (readError) throw new Error(readError.message)
+
+      let position = (last?.[0]?.position ?? 0) + 1
+      let created = 0
+
+      for (const step of CAMPAIGN_TEMPLATE) {
+        const { data: phaseRows, error: phaseError } = await supabase
+          .from('initiative_phases')
+          .insert({ initiative_id: initiativeId, name: step.phase, position })
+          .select('id')
+        const phaseId = requireRows(phaseRows, phaseError, 'create phases')[0].id
+        position += 1
+
+        await Promise.all(
+          step.tasks.map(async (task) => {
+            const { data: taskRows, error: taskError } = await supabase
+              .from('tasks')
+              .insert({
+                initiative_id: initiativeId,
+                phase_id: phaseId,
+                title: task.title,
+                work_area: task.work_area,
+                status: 'todo',
+                ...(ownerId ? { owner_id: ownerId } : {})
+              })
+              .select('id')
+            const taskId = requireRows(taskRows, taskError, 'create tasks')[0].id
+            created += 1
+
+            if (task.subtasks?.length) {
+              // A subtask row must not carry initiative_id or phase_id — the
+              // depth trigger derives both from the parent — so the generated
+              // Insert type (which demands initiative_id) is sidestepped the
+              // same way useCreateTask sidesteps it.
+              const subtaskRows = task.subtasks.map((title) => ({
+                parent_task_id: taskId,
+                title,
+                work_area: task.work_area,
+                status: 'todo' as const,
+                ...(ownerId ? { owner_id: ownerId } : {})
+              }))
+              const { data: subRows, error: subError } = await supabase
+                .from('tasks')
+                .insert(subtaskRows as unknown as Array<{ title: string; initiative_id: string }>)
+                .select('id')
+              created += requireRows(subRows, subError, 'create tasks').length
+            }
+          })
+        )
+      }
+
+      return { created }
+    },
+    onSettled: (_row, _err, vars) => {
+      invalidateTasks(qc)
+      invalidatePhases(qc, vars.initiativeId)
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Documents
 // ---------------------------------------------------------------------------
 
@@ -655,4 +1133,8 @@ function invalidatePhases(qc: Client, initiativeId: string) {
 
 function invalidateNote(qc: Client, taskId: string | undefined) {
   if (taskId) qc.invalidateQueries({ queryKey: queryKeys.notes(taskId) })
+}
+
+function invalidateHandoffs(qc: Client) {
+  qc.invalidateQueries({ queryKey: queryKeys.handoffs })
 }

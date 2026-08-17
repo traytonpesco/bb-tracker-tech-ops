@@ -18,11 +18,14 @@ import {
   InitiativeSelect,
   OwnerSelect,
   StatusPicker,
+  WorkAreaSelect,
   controlClass,
   errorMessage,
   fieldLabelClass,
   type TaskStatus
 } from './fields'
+import { isWorkArea, type WorkArea } from '@/data/workAreas'
+import { useAuth } from '@/lib/auth'
 
 export interface NewTaskDialogProps {
   open: boolean
@@ -33,6 +36,8 @@ export interface NewTaskDialogProps {
   defaultPhaseId?: string
   /** Preselects the owner when opened from a person lens. */
   defaultOwnerId?: string
+  /** Preselects the work area when opened from an area lens (PRD §8.1). */
+  defaultWorkArea?: WorkArea
 }
 
 export function NewTaskDialog({
@@ -40,8 +45,10 @@ export function NewTaskDialog({
   onOpenChange,
   defaultInitiativeId,
   defaultPhaseId,
-  defaultOwnerId
+  defaultOwnerId,
+  defaultWorkArea
 }: NewTaskDialogProps) {
+  const { profile } = useAuth()
   const { data: initiatives = [] } = useInitiatives()
   const { data: people = [] } = useProfiles()
   const createTask = useCreateTask()
@@ -55,6 +62,12 @@ export function NewTaskDialog({
   const [created, setCreated] = useState(0)
   const titleRef = useRef<HTMLInputElement>(null)
 
+  // The area defaults to the lens the dialog was opened from, then the
+  // account's own default; the database fills it from the creator's profile
+  // when neither is set (PRD §8.1).
+  const profileArea = isWorkArea(profile?.default_work_area) ? profile.default_work_area : null
+  const [workArea, setWorkArea] = useState<WorkArea | null>(defaultWorkArea ?? profileArea)
+
   // Everything but the title is sticky across a run of creates: the second
   // task of a sitting almost always belongs with the first.
   useEffect(() => {
@@ -64,7 +77,9 @@ export function NewTaskDialog({
     setCreated(0)
     setInitiativeId(defaultInitiativeId ?? null)
     setOwnerId(defaultOwnerId ?? null)
-  }, [open, defaultInitiativeId, defaultOwnerId])
+    setWorkArea(defaultWorkArea ?? profileArea)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, defaultInitiativeId, defaultOwnerId, defaultWorkArea])
 
   const resolvedInitiativeId = initiativeId ?? (initiatives.length === 1 ? initiatives[0].id : null)
   const canSubmit = title.trim().length > 0 && Boolean(resolvedInitiativeId) && !createTask.isPending
@@ -82,7 +97,8 @@ export function NewTaskDialog({
         due_date: dueDate || null,
         // A date set at creation has just been decided, so it starts fresh
         // rather than as a never-confirmed red dot.
-        due_confirmed_at: dueDate ? new Date().toISOString() : null
+        due_confirmed_at: dueDate ? new Date().toISOString() : null,
+        ...(workArea ? { work_area: workArea } : {})
       },
       {
         onSuccess: () => {
@@ -155,16 +171,23 @@ export function NewTaskDialog({
               <OwnerSelect value={ownerId} people={people} onChange={setOwnerId} />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className={fieldLabelClass}>Due date</span>
-              <Input
-                type="date"
-                className={controlClass}
-                value={dueDate}
-                aria-label="Due date"
-                onChange={(e) => setDueDate(e.target.value)}
+              <span className={fieldLabelClass}>Work area</span>
+              <WorkAreaSelect
+                value={workArea ?? 'operations'}
+                onChange={(next) => setWorkArea(next)}
               />
             </label>
           </div>
+          <label className="flex flex-col gap-1.5">
+            <span className={fieldLabelClass}>Due date</span>
+            <Input
+              type="date"
+              className={controlClass}
+              value={dueDate}
+              aria-label="Due date"
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+          </label>
         </div>
 
         <DialogFooter className="items-center gap-2 sm:justify-between">

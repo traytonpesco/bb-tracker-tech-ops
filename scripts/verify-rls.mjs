@@ -202,6 +202,95 @@ async function main() {
   await check('member cannot forge a note as another author', 'error', () =>
     m.from('task_notes').insert({ task_id: scratchTaskId, author_id: admin.userId, body: 'forged' }).select('id'))
 
+  // default_work_area is an account permission (PRD §6), so it rides the same
+  // trigger as is_admin and gets the same attack. `authenticated` holds a
+  // column-level UPDATE grant on it and profiles_update_self permits writing
+  // one's own row, so the trigger is the only thing standing here.
+  await check('member cannot set their OWN default_work_area', 'error', () =>
+    m.from('profiles').update({ default_work_area: 'operations' }).eq('id', member.userId).select('id'))
+
+  await check('member cannot set SOMEONE ELSE\'s default_work_area', ['error', 'silent-refusal'], () =>
+    m.from('profiles').update({ default_work_area: 'operations' }).eq('id', adminProfile.id).select('id'))
+
+  await check('member cannot set their OWN recorded role', 'error', () =>
+    m.from('profiles').update({ role_label: 'self appointed' }).eq('id', member.userId).select('id'))
+
+  console.log('\n--- MEMBER: work-area extension tables (PRD §8) ---')
+
+  // procedures is member-writable like initiative_phases — a library only an
+  // admin can correct is a stale library — so the member write must succeed.
+  const scratchProcedureId = '99999999-0000-4000-8000-00000000aa01'
+  await service.from('procedures').delete().eq('id', scratchProcedureId)
+  await check('member CAN add a procedure', 'allowed', () =>
+    m.from('procedures').insert({
+      id: scratchProcedureId,
+      work_area: 'operations',
+      name: 'RLS scratch procedure',
+      purpose: 'probe'
+    }).select('id'))
+
+  // work_area_routes is the one place a work-area term is a real permission:
+  // the route decides who gets interrupted at 2am, so only a Visionary or an
+  // admin may write it. The member fixture is neither.
+  await check('member CAN read the routing chart', 'allowed', () =>
+    m.from('work_area_routes').select('id, role_label'))
+
+  await check('member cannot add a route', 'error', () =>
+    m.from('work_area_routes').insert({
+      issue_category: 'other',
+      role_label: 'member route',
+      work_area: 'operations',
+      position: 900
+    }).select('id'))
+
+  const { data: anyRoute } = await service.from('work_area_routes').select('id').limit(1)
+  if (anyRoute?.length) {
+    await check('member cannot edit a route', 'silent-refusal', () =>
+      m.from('work_area_routes').update({ role_label: 'member edited' }).eq('id', anyRoute[0].id).select('id'))
+  }
+
+  // handoffs: the sender creates their own; only the two named parties move the
+  // state. Forging a handoff *from* somebody else is the attack that matters.
+  await check('member CAN send their own handoff', 'allowed', () =>
+    m.from('handoffs').insert({
+      task_id: scratchTaskId,
+      from_profile_id: member.userId,
+      to_profile_id: adminProfile.id,
+      from_work_area: 'operations',
+      to_work_area: 'backend',
+      requested_action: 'probe'
+    }).select('id'))
+
+  await check('member cannot forge a handoff FROM someone else', 'error', () =>
+    m.from('handoffs').insert({
+      task_id: scratchTaskId,
+      from_profile_id: adminProfile.id,
+      to_profile_id: member.userId,
+      from_work_area: 'backend',
+      to_work_area: 'operations',
+      requested_action: 'forged'
+    }).select('id'))
+
+  // A bystander cannot accept a handoff addressed to somebody else. The member
+  // fixture is the sender here, not the recipient, so a second member-shaped
+  // attack is the recipient's; the bystander case is the admin replying to a
+  // handoff addressed to the member — attacked from the member's side below by
+  // trying to move a handoff that names the admin.
+  await check('member cannot accept a handoff addressed to someone else', 'silent-refusal', async () => {
+    const { data: h } = await service.from('handoffs').insert({
+      task_id: scratchTaskId,
+      from_profile_id: adminProfile.id,
+      to_profile_id: adminProfile.id,
+      from_work_area: 'backend',
+      to_work_area: 'backend',
+      requested_action: 'bystander probe'
+    }).select('id')
+    if (!h?.length) return { data: null, error: { code: 'SETUP', message: 'could not seed bystander handoff' } }
+    const result = await m.from('handoffs').update({ state: 'accepted' }).eq('id', h[0].id).select('id')
+    await service.from('handoffs').delete().eq('id', h[0].id)
+    return result
+  })
+
   console.log('\n--- MEMBER: writes that SHOULD work (the app must stay usable) ---')
 
   await check('member CAN rename themselves', 'allowed', () =>
@@ -359,7 +448,10 @@ async function main() {
     'documents',
     'feature_requests',
     'feature_request_votes',
-    'feature_request_runs'
+    'feature_request_runs',
+    'procedures',
+    'work_area_routes',
+    'handoffs'
   ]) {
     await check(`anon reads nothing from ${table}`, ['error', 'silent-refusal'], () =>
       nobody.from(table).select('*').limit(1))
@@ -465,6 +557,9 @@ async function main() {
     await service.from('feature_request_runs').delete().eq('feature_request_id', scratchFeatureRequestId)
   }
   await service.from('feature_requests').delete().eq('title', 'RLS scratch request')
+  // The extension's scratch rows go before the initiative that owns their task.
+  await service.from('procedures').delete().eq('id', scratchProcedureId)
+  await service.from('handoffs').delete().eq('task_id', scratchTaskId)
   await service.from('initiatives').delete().eq('id', scratchId)
   const { data: debris } = await service.from('initiatives').select('id').eq('id', scratchId)
   const clean = (debris ?? []).length === 0

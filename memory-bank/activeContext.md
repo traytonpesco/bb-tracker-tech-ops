@@ -13,6 +13,15 @@ log._
 below is the reset that got it here, kept because it is the argument for the shape
 the product has. New work starts from the deferred list in §Next steps.
 
+**Technical Operations extension: parked 2026-08-17.** Built in full on the
+`tech-ops-extension` branch — four work-area lenses, handoffs, the routing org
+chart, the team-update page, the campaign template, the component-failure log
+and drag-ordered personal queues — then deliberately **not merged**. The
+tracker's users are software and sales, whose initiatives and automations flow
+across the company; hardware operations is hands-on and manual and does not
+flow that way yet. The reasoning and the resume point live at the top of
+`memory-bank/tech_ops_extension_prd.md`.
+
 **Product reset.** The app reproduced Odoo's clunk (two overlapping lifecycles,
 five views, 17-field tasks) instead of replacing it. v2 answers three questions —
 who is working on what, when it will be done, what the priorities are — plus fast

@@ -1,8 +1,22 @@
 # Technical Operations Extension PRD
 
-**Status:** Revised discussion draft  
+**Status:** Parked — built on the branch, not merging for now  
 **Branch:** `tech-ops-extension`  
 **Last updated:** 2026-08-17
+
+> **Why this is parked (2026-08-17).** After walking through who the company is
+> and who actually uses this tracker, the operations lens is the wrong fit
+> *right now*. The people in here are software and sales: software initiatives
+> and automations flow across the company, and positions move between them.
+> Hardware operations is hands-on, technical and manual — it does not flow that
+> way, and an Operations section would sit quiet while the rest of the app
+> moves. The build is complete on the branch (work areas, handoffs, the routing
+> org chart, team update, campaign template, component-failure log, personal
+> queue ordering) and the local seed demonstrates it end to end. When the
+> hardware side of the business grows into needing it, come back here — the
+> PRD below is the argument, and the branch is the implementation.
+
+## 1. Product decision summary
 
 ## 1. Product decision summary
 

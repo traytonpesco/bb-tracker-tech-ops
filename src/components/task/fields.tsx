@@ -11,6 +11,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import type { InitiativeRef, PersonRef } from '@/data/queries'
+import { WORK_AREAS, workAreaMeta, type WorkArea } from '@/data/workAreas'
 
 export type TaskStatus = 'todo' | 'doing' | 'blocked' | 'done'
 
@@ -181,6 +182,43 @@ export function InitiativeSelect({
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: i.color }} />
               {i.name}
             </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/**
+ * The controlled work-area vocabulary (PRD §6). Any member may move a task
+ * between areas, and doing so never touches the owner — so this is a plain
+ * select beside Owner, not a guarded control. A task always has an area (the
+ * column is NOT NULL), so there is no "unset" sentinel here.
+ */
+export function WorkAreaSelect({
+  value,
+  onChange,
+  disabled,
+  compact
+}: {
+  value: WorkArea
+  onChange: (next: WorkArea) => void
+  disabled?: boolean
+  compact?: boolean
+}) {
+  const selected = workAreaMeta(value)
+  return (
+    <Select value={value} disabled={disabled} onValueChange={(next) => onChange(next as WorkArea)}>
+      <SelectTrigger
+        className={cn(controlClass, 'gap-2', compact && 'h-8 px-2 text-[13px]')}
+        aria-label="Work area"
+      >
+        <SelectValue>{selected?.short}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {WORK_AREAS.map((area) => (
+          <SelectItem key={area.id} value={area.id} title={area.blurb}>
+            {area.label}
           </SelectItem>
         ))}
       </SelectContent>

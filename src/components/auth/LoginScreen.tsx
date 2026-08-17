@@ -41,11 +41,17 @@ function GoogleMark({ className }: { className?: string }) {
  * to be reachable on the day the OAuth app itself is what has broken. Keeping it
  * one click down is the whole design — visible enough to save that day, quiet
  * enough that nobody reaches for it by habit.
+ *
+ * Local Docker is the exception. There is no Google client on 127.0.0.1, so
+ * Continue with Google is a guaranteed `invalid_client`. The password form
+ * opens first and Google stays hidden — production login is unchanged.
  */
+const LOCAL_SUPABASE = /localhost|127\.0\.0\.1/.test(import.meta.env.VITE_SUPABASE_URL ?? '')
+
 export default function LoginScreen() {
   const { signInWithGoogle, signInWithPassword, authError, clearAuthError } = useAuth()
-  const [showPassword, setShowPassword] = useState(false)
-  const [email, setEmail] = useState('')
+  const [showPassword, setShowPassword] = useState(LOCAL_SUPABASE)
+  const [email, setEmail] = useState(LOCAL_SUPABASE ? 'trayton@bright.blue' : '')
   const [password, setPassword] = useState('')
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
@@ -118,20 +124,22 @@ export default function LoginScreen() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={continueWithGoogle}
-            disabled={status === 'sending'}
-            className="h-11 gap-2.5 text-[14px] font-medium"
-          >
-            {status === 'sending' && !showPassword ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <GoogleMark className="h-[18px] w-[18px]" />
-            )}
-            Continue with Google
-          </Button>
+          {!LOCAL_SUPABASE && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={continueWithGoogle}
+              disabled={status === 'sending'}
+              className="h-11 gap-2.5 text-[14px] font-medium"
+            >
+              {status === 'sending' && !showPassword ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <GoogleMark className="h-[18px] w-[18px]" />
+              )}
+              Continue with Google
+            </Button>
+          )}
 
           {status === 'error' && !showPassword && (
             <div role="alert" className="text-xs text-destructive">
@@ -140,8 +148,9 @@ export default function LoginScreen() {
           )}
 
           <p className="text-center text-[12px] leading-relaxed text-muted-foreground">
-            Use your @bright.blue work account. First time here? Your account is created
-            automatically.
+            {LOCAL_SUPABASE
+              ? 'Local copy — Google is not configured. Sign in with a seeded account; password is localdev.'
+              : 'Use your @bright.blue work account. First time here? Your account is created automatically.'}
           </p>
         </div>
 

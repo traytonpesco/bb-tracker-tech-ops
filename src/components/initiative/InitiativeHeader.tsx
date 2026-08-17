@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck2, ChevronLeft, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { CalendarCheck2, ChevronLeft, LayoutTemplate, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Avatar from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import DocChips from '@/components/documents/DocChips'
 import { NewDocumentDialog } from '@/components/documents/NewDocumentDialog'
 import { useDocumentPanel } from '@/components/documents/DocumentPanelProvider'
 import { LeadPicker } from '@/components/priorities/LeadPicker'
+import { CampaignTemplateDialog } from '@/components/initiative/CampaignTemplateDialog'
 import {
   InitiativeViewToggle,
   type InitiativeView
@@ -55,6 +56,7 @@ export function InitiativeHeader({
   const deleteInitiative = useDeleteInitiative()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [createDocOpen, setCreateDocOpen] = useState(false)
+  const [templateOpen, setTemplateOpen] = useState(false)
   const isAdmin = Boolean(profile?.is_admin)
 
   // Every write on `initiatives` is admin-only in the database, so a member
@@ -101,6 +103,20 @@ export function InitiativeHeader({
           <span className="truncate">{row.name}</span>
         </h1>
         <div className="flex shrink-0 items-center gap-2">
+          {/* The campaign template (PRD §8.5) writes ordinary phases, tasks and
+              subtasks — nothing a member could not have typed — so any member
+              may run it. It is a template, not a ninth kind of record. */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 gap-1.5 rounded-full"
+            onClick={() => setTemplateOpen(true)}
+            title="Create the campaign, planogram and Design coordination tasks"
+          >
+            <LayoutTemplate className="h-4 w-4" aria-hidden />
+            Campaign template
+          </Button>
           {isAdmin && (
             <Button
               type="button"
@@ -277,6 +293,12 @@ export function InitiativeHeader({
         onOpenChange={setCreateDocOpen}
         defaultInitiativeId={row.id}
         onCreated={(doc) => openDocument(doc.id)}
+      />
+      <CampaignTemplateDialog
+        open={templateOpen}
+        onOpenChange={setTemplateOpen}
+        initiativeId={row.id}
+        onError={onError}
       />
     </header>
   )
